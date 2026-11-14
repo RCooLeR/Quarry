@@ -133,7 +133,7 @@ func TestCIAnalysisPreparesDesktopDependenciesAndEmbeddedFrontend(t *testing.T) 
 	for _, prerequisite := range []string{
 		"libgtk-4-dev libwebkitgtk-6.0-dev",
 		"libgtk-3-dev libwebkit2gtk-4.1-dev",
-		"go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.23",
+		"go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0",
 		"run: wails3 task frontend:check",
 		"go vet ./...",
 	} {

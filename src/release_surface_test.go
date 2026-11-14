@@ -983,7 +983,7 @@ func TestPinnedReleaseToolchainIsConsistent(t *testing.T) {
 	// Keep the Wails frontend runtime on the exact protocol peer selected by the
 	// Go module and CLI. Arbitrarily mixing prerelease generations is not a
 	// compatibility policy for the desktop bridge.
-	if manifest.Dependencies["@wailsio/runtime"] != "3.0.0-beta.23" {
+	if manifest.Dependencies["@wailsio/runtime"] != "3.1.0" {
 		t.Fatalf("Wails frontend runtime must remain exact, got %q", manifest.Dependencies["@wailsio/runtime"])
 	}
 	for group, dependencies := range map[string]map[string]string{
@@ -1024,12 +1024,12 @@ func TestPinnedReleaseToolchainIsConsistent(t *testing.T) {
 	}
 	text := combined.String()
 	for _, required := range []string{
-		"go 1.27.3",
+		"go 1.27.4",
 		"GOTOOLCHAIN: local",
 		"node-version: 24.22.1",
 		"npm --version)\" = \"12.0.2",
-		"github.com/wailsapp/wails/v3 v3.0.0-beta.23",
-		"github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.23",
+		"github.com/wailsapp/wails/v3 v3.1.0",
+		"github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0",
 		"honnef.co/go/tools/cmd/staticcheck@v0.8.2",
 		"golang.org/x/vuln/cmd/govulncheck@v1.8.0",
 		"github.com/rhysd/actionlint/cmd/actionlint@v1.7.12",
@@ -1060,7 +1060,7 @@ func TestDependencyUpdatePolicyAndCrossImagePin(t *testing.T) {
 	if !from.Match(dockerfile) {
 		t.Fatal("cross-build container base must use a content digest, not a mutable tag alone")
 	}
-	const crossBase = "FROM golang:1.27.3-trixie@sha256:fbb7ae40b62ff8afe31662df570d39b4f5052ac32b90dae8e60d7657a20a74f4"
+	const crossBase = "FROM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9"
 	if !bytes.Contains(dockerfile, []byte(crossBase)) {
 		t.Fatalf("cross-build container does not use the qualified Go 1.27 base %q", crossBase)
 	}

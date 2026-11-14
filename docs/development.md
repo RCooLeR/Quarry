@@ -33,9 +33,9 @@ repository-root paths. Direct Go, npm, and Wails commands use `src/` (or
 `src/frontend/` for npm); the root Taskfile forwards its tasks with the correct
 working directory. Generated executables always go to the root `bin/`.
 
-Module: `github.com/quarry/quarry-wails3` (Go 1.27.3). Stack: Wails v3
-`v3.0.0-beta.23` with its matching published frontend runtime
-`3.0.0-beta.23`, React + TypeScript + Vite, and CodeMirror 6. The frontend
+Module: `github.com/quarry/quarry-wails3` (Go 1.27.4). Stack: Wails v3
+`v3.1.0` with its matching published frontend runtime
+`3.1.0`, React + TypeScript + Vite, and CodeMirror 6. The frontend
 package is `quarry-frontend`.
 
 ## Build & test
@@ -65,8 +65,8 @@ production-tag Go tests, frontend tests/type-check/bundle budgets, vet,
 staticcheck `v0.8.2`, govulncheck `v1.8.0`, npm audit, actionlint `v1.7.12`, and
 GoReleaser `v2.18.2` containment. The second command is separate because the
 race suite is materially slower. Scanner versions are pinned in `src/Taskfile.yml`;
-CI additionally fixes Go 1.27.3, Node 24.22.1, npm 12.0.2, Wails CLI
-`v3.0.0-beta.23`, runner generations, and every GitHub Action to a full
+CI additionally fixes Go 1.27.4, Node 24.22.1, npm 12.0.2, Wails CLI
+`v3.1.0`, runner generations, and every GitHub Action to a full
 commit SHA.
 
 To prove clean-checkout behavior, use a new clone rather than deleting files
@@ -81,7 +81,7 @@ Quarry does not ship a network server or server container. The registered
 `FileService` is a desktop-local capability surface and is not authenticated or
 confined for remote use. Builds made manually with the Wails `server` tag exit
 before starting the runtime. `task setup:docker` remains available only for the
-desktop cross-OS image. Its Debian 13/Trixie base enforces Wails beta.23's GTK
+desktop cross-OS image. Its Debian 13/Trixie base enforces Wails' GTK
 4.14-or-newer requirement at image-build time. Linux builds through that image
 are same-architecture only: native GTK/WebKit libraries and GCC cannot safely
 serve another `GOARCH`.

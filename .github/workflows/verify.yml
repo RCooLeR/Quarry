@@ -109,12 +109,12 @@ jobs:
       - name: Verify pinned toolchain
         shell: bash
         run: |
-          test "$(go env GOVERSION)" = "go1.27.3"
+          test "$(go env GOVERSION)" = "go1.27.4"
           test "$(node --version)" = "v24.22.1"
           test "$(npm --version)" = "12.0.2"
 
       - name: Install pinned Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.23
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       - name: Verify Go dependency graph
         run: |
@@ -197,7 +197,7 @@ jobs:
           go mod tidy -diff
 
       - name: Install pinned Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-beta.23
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       # This job has its own checkout. Whole-module analysis needs the embedded
       # frontend and native desktop headers even though it produces no binary.
@@ -323,7 +323,7 @@ jobs:
               workflow:{runId:$runId, attempt:$runAttempt},
               toolchain:{go:$goVersion, node:$nodeVersion, npm:$npmVersion,
                 goToolchainPolicy:"local",
-                wails:"v3.0.0-beta.23", staticcheck:"v0.8.2",
+                wails:"v3.1.0", staticcheck:"v0.8.2",
                 govulncheck:"v1.8.0", actionlint:"v1.7.12", goreleaser:"v2.18.2"},
               inputs:{goModSha256:$goModSha256, goSumSha256:$goSumSha256,
                 frontendPackageSha256:$packageSha256, frontendLockSha256:$lockSha256},

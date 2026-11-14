@@ -111,7 +111,7 @@ tasks:
     dir: build
     cmds:
       - wails3 update build-assets -name "{{.APP_NAME}}" -binaryname "{{.APP_NAME}}" -config config.yml -dir .
-      # Wails beta.23 currently regenerates both Darwin plists with a macOS 12
+      # The generator can reset both Darwin plists to a lower macOS
       # floor. Go 1.27 requires macOS 13, so fail closed unless the generated
       # files contain exactly one minimum-version key and then enforce it.
       - go run ./assetpolicy -macos-minimum "{{.MACOS_MINIMUM}}" darwin/Info.plist darwin/Info.dev.plist
