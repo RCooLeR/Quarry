@@ -62,10 +62,10 @@ task verify:race
 The first command creates the ignored frontend bundle before whole-module Go
 commands, then verifies module and lockfile immutability, default and
 production-tag Go tests, frontend tests/type-check/bundle budgets, vet,
-staticcheck `v0.8.2`, govulncheck `v1.8.0`, npm audit, actionlint `v1.7.12`, and
-GoReleaser `v2.18.2` containment. The second command is separate because the
+staticcheck `v0.8.2`, govulncheck `v1.10.0`, npm audit, actionlint `v1.7.12`, and
+GoReleaser `v2.20.3` containment. The second command is separate because the
 race suite is materially slower. Scanner versions are pinned in `src/Taskfile.yml`;
-CI additionally fixes Go 1.27.4, Node 24.22.1, npm 12.0.2, Wails CLI
+CI additionally fixes Go 1.27.4, Node 24.22.3, npm 12.2.3, Wails CLI
 `v3.1.0`, runner generations, and every GitHub Action to a full
 commit SHA.
 
@@ -95,7 +95,7 @@ service calls and cancellation. Do not bypass it by installing Wails'
 and added to the guard's frontend-surface contract test.
 
 The frontend dependency graph is intentionally npm-only and pinned by
-`package-lock.json` and npm `12.0.2`; alternate package managers are not supported. Set
+`package-lock.json` and npm `12.2.3`; alternate package managers are not supported. Set
 `WAILS_VITE_PORT` when the default dev port (`9245`) is already occupied.
 
 Obfuscated builds are temporarily disabled. Garble `v0.18.0` now supports Go

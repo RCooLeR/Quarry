@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: src/go.mod
           cache: true
@@ -60,7 +60,7 @@ jobs:
             -provenance-out "$PROVENANCE_PATH"
 
       - name: Upload tag provenance record
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: non-release-ci-tag-provenance-evidence-${{ steps.metadata.outputs.build_commit }}
           path: ${{ runner.temp }}/quarry-release-provenance.json
@@ -100,29 +100,29 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: src/go.mod
           cache: true
           cache-dependency-path: src/go.sum
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 24.22.3
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install pinned npm
-        run: npm install --global npm@12.0.2
+        run: npm install --global npm@12.2.3
 
       - name: Verify pinned toolchain and dependency graph
         shell: bash
         working-directory: src
         run: |
           test "$(go env GOVERSION)" = "go1.27.4"
-          test "$(node --version)" = "v24.22.1"
-          test "$(npm --version)" = "12.0.2"
+          test "$(node --version)" = "v24.22.3"
+          test "$(npm --version)" = "12.2.3"
           go mod verify
           go mod tidy -diff
 
@@ -133,9 +133,9 @@ jobs:
       - name: Install and verify pinned NSIS compiler
         shell: pwsh
         run: |
-          choco install nsis --version=3.11 --allow-downgrade -y --no-progress
+          choco install nsis --version=3.13.0 --allow-downgrade -y --no-progress
           $actual = (& makensis /VERSION | Out-String).Trim()
-          if ($LASTEXITCODE -ne 0 -or $actual -ne "v3.11") { throw "makensis version '$actual' does not match pinned 'v3.11'" }
+          if ($LASTEXITCODE -ne 0 -or $actual -ne "v3.13") { throw "makensis version '$actual' does not match pinned 'v3.13'" }
 
       - name: Build unsigned Windows 10/11 x64 NSIS validation candidate
         working-directory: src
@@ -153,7 +153,7 @@ jobs:
             -BuildNumber $env:BUILD_NUMBER `
             -BuildCommit $env:BUILD_COMMIT `
             -BuildDate $env:BUILD_DATE `
-            -ExpectedNsisVersion v3.11 `
+            -ExpectedNsisVersion v3.13 `
             -EvidencePath release-artifacts/windows-nsis-candidate-evidence.json
           if ((git rev-parse --verify 'HEAD^{commit}').Trim() -ne $env:BUILD_COMMIT) { throw 'checked-out commit changed during build' }
           $dirty = @(git status --porcelain --untracked-files=all)
@@ -174,7 +174,7 @@ jobs:
           Set-Content -LiteralPath release-artifacts/UNQUALIFIED-NON-RELEASE-CI-EVIDENCE.txt -Value "Not a Quarry release. Unsigned, unqualified Windows installer evidence; do not redistribute." -Encoding utf8NoBOM
 
       - name: Upload unqualified non-release CI evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unqualified-non-release-ci-windows-${{ needs.provenance.outputs.commit }}
           path: release-artifacts/*
@@ -213,28 +213,28 @@ jobs:
             libgtk-3-dev libwebkit2gtk-4.1-dev
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: src/go.mod
           cache: true
           cache-dependency-path: src/go.sum
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24.22.1
+          node-version: 24.22.3
           cache: npm
           cache-dependency-path: src/frontend/package-lock.json
 
       - name: Install pinned npm
-        run: npm install --global npm@12.0.2
+        run: npm install --global npm@12.2.3
 
       - name: Verify pinned toolchain and dependency graph
         working-directory: src
         run: |
           test "$(go env GOVERSION)" = "go1.27.4"
-          test "$(node --version)" = "v24.22.1"
-          test "$(npm --version)" = "12.0.2"
+          test "$(node --version)" = "v24.22.3"
+          test "$(npm --version)" = "12.2.3"
           go mod verify
           go mod tidy -diff
 
@@ -272,7 +272,7 @@ jobs:
           printf '%s\n' 'Not a Quarry release. Unsigned, unqualified CI evidence; do not redistribute.' > release-artifacts/UNQUALIFIED-NON-RELEASE-CI-EVIDENCE.txt
 
       - name: Upload unqualified non-release CI evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unqualified-non-release-ci-linux-${{ needs.provenance.outputs.commit }}
           path: release-artifacts/*

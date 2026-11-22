@@ -90,10 +90,10 @@ func TestWorkflowActionsUseImmutableRevisions(t *testing.T) {
 func TestReleaseWorkflowActionPinsAreCurrentAndConsistent(t *testing.T) {
 	expected := map[string]string{
 		"actions/checkout":             "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
-		"actions/setup-go":             "b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0",
-		"actions/setup-node":           "820762786026740c76f36085b0efc47a31fe5020 # v7.0.0",
-		"actions/upload-artifact":      "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1",
-		"goreleaser/goreleaser-action": "f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3",
+		"actions/setup-go":             "d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0",
+		"actions/setup-node":           "949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",
+		"actions/upload-artifact":      "cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+		"goreleaser/goreleaser-action": "a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0",
 	}
 	seen := make(map[string]bool, len(expected))
 	actionLine := regexp.MustCompile(`(?m)^\s*uses:\s*([^@\s#]+)@([0-9a-f]{40})\s+#\s+(\S+)\s*$`)
@@ -281,8 +281,8 @@ func TestWindowsNsisCandidateIsContainedAndDataPreserving(t *testing.T) {
 	windowsJob := workflowJobBlock(t, release, "windows")
 	for _, required := range []string{
 		"Build Windows unqualified non-release candidate",
-		"choco install nsis --version=3.11 --allow-downgrade",
-		`$actual -ne "v3.11"`,
+		"choco install nsis --version=3.13.0 --allow-downgrade",
+		`$actual -ne "v3.13"`,
 		"wails3 task windows:package:candidate",
 		"verify-unqualified-nsis-candidate.ps1",
 		"windows-nsis-candidate-evidence.json",
@@ -977,7 +977,7 @@ func TestPinnedReleaseToolchainIsConsistent(t *testing.T) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	if manifest.PackageManager != "npm@12.0.2" || manifest.Engines["npm"] != "12.0.2" {
+	if manifest.PackageManager != "npm@12.2.3" || manifest.Engines["npm"] != "12.2.3" {
 		t.Fatalf("npm pin is inconsistent: packageManager=%q engines=%q", manifest.PackageManager, manifest.Engines["npm"])
 	}
 	// Keep the Wails frontend runtime on the exact protocol peer selected by the
@@ -1000,7 +1000,7 @@ func TestPinnedReleaseToolchainIsConsistent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(string(nodeVersion)) != "24.22.1" {
+	if strings.TrimSpace(string(nodeVersion)) != "24.22.3" {
 		t.Fatalf(".node-version = %q", nodeVersion)
 	}
 
@@ -1026,14 +1026,14 @@ func TestPinnedReleaseToolchainIsConsistent(t *testing.T) {
 	for _, required := range []string{
 		"go 1.27.4",
 		"GOTOOLCHAIN: local",
-		"node-version: 24.22.1",
-		"npm --version)\" = \"12.0.2",
+		"node-version: 24.22.3",
+		"npm --version)\" = \"12.2.3",
 		"github.com/wailsapp/wails/v3 v3.1.0",
 		"github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0",
 		"honnef.co/go/tools/cmd/staticcheck@v0.8.2",
-		"golang.org/x/vuln/cmd/govulncheck@v1.8.0",
+		"golang.org/x/vuln/cmd/govulncheck@v1.10.0",
 		"github.com/rhysd/actionlint/cmd/actionlint@v1.7.12",
-		"version: v2.18.2",
+		"version: v2.20.3",
 	} {
 		if !strings.Contains(text, required) {
 			t.Errorf("release toolchain is missing exact pin %q", required)
@@ -1060,7 +1060,7 @@ func TestDependencyUpdatePolicyAndCrossImagePin(t *testing.T) {
 	if !from.Match(dockerfile) {
 		t.Fatal("cross-build container base must use a content digest, not a mutable tag alone")
 	}
-	const crossBase = "FROM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9"
+	const crossBase = "FROM golang:1.27.4-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d"
 	if !bytes.Contains(dockerfile, []byte(crossBase)) {
 		t.Fatalf("cross-build container does not use the qualified Go 1.27 base %q", crossBase)
 	}
@@ -1071,10 +1071,10 @@ func TestDependencyUpdatePolicyAndCrossImagePin(t *testing.T) {
 		"OBFUSCATED",
 		"Garble v0.18.0 has not completed Quarry obfuscation qualification",
 		"exit 1",
-		"ARG ZIG_VERSION=0.16.0",
+		"ARG ZIG_VERSION=0.17.1",
 		"zig-${ZIG_ARCH}-linux-${ZIG_VERSION}.tar.xz",
-		"70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00",
-		"ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17",
+		"3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a",
+		"a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795",
 		"ARG MACOS_SDK_VERSION=26.1",
 		"ARG MACOS_SDK_SHA256=beee7212d265a6d2867d0236cc069314b38d5fb3486a6515734e76fa210c784c",
 		"pkg-config --atleast-version=4.14 gtk4",

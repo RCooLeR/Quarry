@@ -4,9 +4,9 @@
 
 - **Go** 1.27.4 or newer. CI and release-candidate validation use exactly
   1.27.4 from `src/go.mod`.
-- **Node.js** `^22.23.4`, `^24.22.1`, or `>=26.12.1` with **npm** `12.0.2` (the
+- **Node.js** `^22.23.4`, `^24.22.3`, or `>=26.12.1` with **npm** `12.2.3` (the
   frontend install is locked to npm and `src/frontend/package-lock.json`). The canonical CI
-  runtime is Node 24.22.1, also recorded in `.node-version`.
+  runtime is Node 24.22.3, also recorded in `.node-version`.
 - **Wails v3 CLI** `v3.1.0`, matching `src/go.mod`:
   `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
 - **[Task](https://taskfile.dev/)** (optional) — the `Taskfile.yml` wraps the
