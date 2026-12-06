@@ -15,7 +15,8 @@ const fileService = vi.hoisted(() => ({
 
 vi.mock("../../bindings/github.com/quarry/quarry-wails3", () => ({ FileService: fileService }));
 
-import Tools, { TOOLS_CSV_COLUMN_DOM_LIMIT, TOOLS_CSV_WARNING_DOM_LIMIT } from "../../src/features/tools/Tools";
+import Tools from "../../src/features/tools/Tools";
+import { TOOLS_CSV_COLUMN_DOM_LIMIT, TOOLS_CSV_WARNING_DOM_LIMIT } from "../../src/features/tools/toolsModel";
 import type { NotificationOwner } from "../../src/state/notificationState";
 
 const CSV_GENERATION = 7;

@@ -13,12 +13,13 @@ const fileService = vi.hoisted(() => ({
 
 vi.mock("../../bindings/github.com/quarry/quarry-wails3", () => ({ FileService: fileService }));
 
-import Tools, {
+import Tools from "../../src/features/tools/Tools";
+import {
   parseToolsCsvNullValues,
   TOOLS_CSV_IDENTIFIER_INPUT_LIMIT,
   TOOLS_CSV_NULL_TOKEN_LIMIT,
   TOOLS_CSV_VALUE_INPUT_LIMIT,
-} from "../../src/features/tools/Tools";
+} from "../../src/features/tools/toolsModel";
 import type { NotificationOwner } from "../../src/state/notificationState";
 import {
   SQL_FIND_INPUT_MAX_BYTES,

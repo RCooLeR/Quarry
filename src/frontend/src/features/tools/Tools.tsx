@@ -25,7 +25,7 @@ import type {
   NormalizedSqlSchemaDiffResult,
   NormalizedSqlSummaryResult,
 } from "../../api/bridgePayloads";
-import { isSQLAnalysisJob, jobProgressLabel } from "../../state/jobState";
+import { isSQLAnalysisJob } from "../../state/jobState";
 import type { ActiveJobState } from "../../state/jobState";
 import type { NotificationOwner } from "../../state/notificationState";
 import {
@@ -42,74 +42,18 @@ import {
   SQL_REPLACEMENT_INPUT_MAX_BYTES,
 } from "../../lib/limits/textInputLimits";
 import { ToolsRequestEpochGate } from "./toolsRequestEpoch";
-
-const DELIMS: { value: string; label: string }[] = [
-  { value: ",", label: "Comma  ," },
-  { value: "\t", label: "Tab  \\t" },
-  { value: ";", label: "Semicolon  ;" },
-  { value: "|", label: "Pipe  |" },
-  { value: " ", label: "Space" },
-];
-
-const SQL_TYPES = [
-  "BIGINT", "INT", "SMALLINT", "DOUBLE", "DECIMAL(10,2)", "BOOLEAN",
-  "DATE", "DATETIME", "TIMESTAMP", "VARCHAR(255)", "TEXT", "LONGTEXT", "BLOB",
-];
-
-const SQL_TABLE_PAGE_SIZE = 200;
-const SQL_DIFF_NAME_LIMIT = 200;
-const SQL_DIFF_CHANGED_LIMIT = 100;
-const SQL_DIFF_DETAIL_LIMIT = 100;
-export const TOOLS_CSV_COLUMN_DOM_LIMIT = 256;
-export const TOOLS_CSV_WARNING_DOM_LIMIT = 64;
-export const TOOLS_CSV_IDENTIFIER_INPUT_LIMIT = 256;
-export const TOOLS_CSV_VALUE_INPUT_LIMIT = 64 * 1024;
-export const TOOLS_CSV_NULL_TOKEN_LIMIT = 1024;
-
-function boundedToolsInput(value: string, limit: number): string {
-  const bounded = value.slice(0, limit);
-  if (bounded.length === 0) return bounded;
-  const last = bounded.charCodeAt(bounded.length - 1);
-  return last >= 0xD800 && last <= 0xDBFF ? bounded.slice(0, -1) : bounded;
-}
-
-export function parseToolsCsvNullValues(value: string): { values: string[]; overflow: boolean } {
-  const segments = value.split(",", TOOLS_CSV_NULL_TOKEN_LIMIT + 1);
-  return {
-    values: segments.slice(0, TOOLS_CSV_NULL_TOKEN_LIMIT).map((segment) => segment.trim()).filter(Boolean),
-    overflow: segments.length > TOOLS_CSV_NULL_TOKEN_LIMIT,
-  };
-}
-
-function boundedNames(values: string[], limit = SQL_DIFF_NAME_LIMIT): string {
-  const visible = values.slice(0, limit);
-  const remainder = values.length - visible.length;
-  return visible.join(", ") + (remainder > 0 ? ` … and ${remainder} more` : "");
-}
-
-function boundedItemNames(values: Array<{ name: string }>, limit = SQL_DIFF_NAME_LIMIT): string {
-  const visible = values.slice(0, limit).map((value) => value.name);
-  const remainder = values.length - visible.length;
-  return visible.join(", ") + (remainder > 0 ? ` … and ${remainder} more` : "");
-}
-
-function fmtBytes(n: number): string {
-  if (!n) return "—";
-  if (n < 1024) return `${n} B`;
-  const u = ["KB", "MB", "GB", "TB"];
-  let v = n / 1024, i = 0;
-  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-  return `${v.toFixed(v < 10 ? 1 : 0)} ${u[i]}`;
-}
-
-function requireCsvSourceGeneration(generation: number | null | undefined, operation: string): number {
-  if (!Number.isSafeInteger(generation) || (generation ?? 0) <= 0) {
-    throw new Error(`${operation} is not bound to a valid CSV source generation. Refresh the CSV preview and try again.`);
-  }
-  return generation as number;
-}
-
-interface OtherFile { id: string; name: string; detected: string; }
+import {
+  DELIMS,
+  parseToolsCsvNullValues,
+  requireCsvSourceGeneration,
+  SQL_TABLE_PAGE_SIZE,
+  SQL_TYPES,
+  TOOLS_CSV_COLUMN_DOM_LIMIT,
+  TOOLS_CSV_WARNING_DOM_LIMIT,
+} from "./toolsModel";
+import type { OtherFile } from "./toolsModel";
+import CsvToolsPanel from "./CsvToolsPanel";
+import SqlToolsPanel from "./SqlToolsPanel";
 
 interface Props {
   fileId: string;
@@ -768,395 +712,34 @@ export default function Tools({
       </div>
       <div className="q-tools-body">
         {isCsv ? (
-          <>
-            <label className="q-tlabel" htmlFor="q-csv-separator">Separator</label>
-            <div className="q-trow">
-              <select id="q-csv-separator" className="q-select" value={delim} onChange={(e) => void onDelimChange(e.target.value)}>
-                {delims.map((x) => (<option key={x.value} value={x.value}>{x.label}</option>))}
-              </select>
-              {activeInspect && (
-                <span className="q-thint">
-                  {dialectRef.current.origin === "override" ? "explicit override" : "auto-detected"}; detector ranked {activeInspect.delimiterName} ({activeInspect.confidence}), {activeInspect.columns} cols
-                </span>
-              )}
-            </div>
-            <label className="q-check">
-              <input type="checkbox" checked={hasHeader} onChange={(e) => void onHeaderChange(e.target.checked)} /> First row is a header
-            </label>
-            {currentCsvRefreshPending && <div className="q-thint" role="status" aria-live="polite">Refreshing schema and preview…</div>}
-            {activeInspect && activeInspect.candidates.length > 0 && (
-              <div className="q-thint" aria-label="Ranked separator candidates">
-                Ranked candidates: {activeInspect.candidates.map((candidate) => (
-                  `${candidate.name || JSON.stringify(candidate.delimiter)} (${candidate.columns} cols, ${candidate.score.toFixed(2)})`
-                )).join("; ")}
-              </div>
-            )}
-            {csvWarnings.length > 0 && (
-              <div className="q-csv-warnings" role="status" aria-live="polite">
-                <strong>Bounded-sample warnings</strong>
-                <ul>{renderedCsvWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-                {csvWarningsOmitted > 0 && (
-                  <div className="q-thint">
-                    Showing the first {TOOLS_CSV_WARNING_DOM_LIMIT} warnings; {csvWarningsOmitted} additional warnings are omitted from this bounded view.
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="q-tsection">CSV → SQL</div>
-            <label className="q-tlabel" htmlFor="q-csv-table-name">Table name</label>
-            <input id="q-csv-table-name" className="q-select" placeholder="table name" maxLength={TOOLS_CSV_IDENTIFIER_INPUT_LIMIT} value={tableName} onChange={(e) => setTableName(boundedToolsInput(e.target.value, TOOLS_CSV_IDENTIFIER_INPUT_LIMIT))} />
-
-            <div id="q-csv-columns-label" className="q-tlabel">Columns — include · rename · type ({selectedCount}/{activeCols.length})</div>
-            <div className="q-colcfg" role="group" aria-labelledby="q-csv-columns-label">
-              {renderedCols.map((c, i) => (
-                <div className={"q-colrow" + (c.include ? "" : " q-colrow-off")} key={i}>
-                  <input type="checkbox" aria-label={`Include column ${i + 1}: ${c.name || `column ${i + 1}`}`} checked={c.include} onChange={(e) => setCol(i, { include: e.target.checked })} title="Include this column" />
-                  <input className="q-colname" aria-label={`Output name for column ${i + 1}`} maxLength={TOOLS_CSV_IDENTIFIER_INPUT_LIMIT} value={c.name} onChange={(e) => setCol(i, { name: boundedToolsInput(e.target.value, TOOLS_CSV_IDENTIFIER_INPUT_LIMIT) })} placeholder={`col${i + 1}`} />
-                  <select className="q-coltype" aria-label={`SQL type for column ${i + 1}: ${c.name || `column ${i + 1}`}`} value={c.type} onChange={(e) => setCol(i, { type: e.target.value })} disabled={!includeCreate}>
-                    {typeOptions(c.type).map((t) => (<option key={t} value={t}>{t}</option>))}
-                  </select>
-                </div>
-              ))}
-              {activeCols.length === 0 && <div className="q-thint">No columns detected.</div>}
-            </div>
-            {schemaColumnsOmitted > 0 && (
-              <div className="q-thint">Only the first {TOOLS_CSV_COLUMN_DOM_LIMIT} columns are materialized in Tools controls; {schemaColumnsOmitted} additional columns are omitted from this bounded view. Exports retain their default configuration.</div>
-            )}
-
-            <div className="q-trow">
-              <label className="q-tlabel q-tlabel-inline" htmlFor="q-csv-insert-mode">Insert mode</label>
-              <select id="q-csv-insert-mode" className="q-select" value={insertMode} onChange={(e) => setInsertMode(e.target.value)}>
-                <option value="insert">INSERT INTO</option>
-                <option value="ignore">INSERT IGNORE</option>
-                <option value="replace">REPLACE INTO</option>
-              </select>
-            </div>
-            <div className="q-trow">
-              <label className="q-check"><input type="checkbox" checked={includeCreate} onChange={(e) => setIncludeCreate(e.target.checked)} /> CREATE TABLE</label>
-              <label className="q-tlabel q-tlabel-inline" htmlFor="q-csv-batch-size">Rows per INSERT</label>
-              <input id="q-csv-batch-size" className="q-num" type="number" min={1} max={10000} value={batchSize} onChange={(e) => setBatchSize(Math.min(10000, Math.max(1, Number(e.target.value) || 1)))} />
-            </div>
-            <div className="q-trow">
-              <label className="q-tlabel q-tlabel-inline" htmlFor="q-csv-null-values">NULL tokens</label>
-              <input id="q-csv-null-values" className="q-select" placeholder="NULL,\\N (comma-separated)" maxLength={TOOLS_CSV_VALUE_INPUT_LIMIT} aria-invalid={parsedNullValues.overflow || undefined} aria-describedby={parsedNullValues.overflow ? "q-csv-null-values-error" : undefined} value={nullValue} onChange={(e) => setNullValue(boundedToolsInput(e.target.value, TOOLS_CSV_VALUE_INPUT_LIMIT))} />
-            </div>
-            <div className="q-trow">
-              <label className="q-tlabel q-tlabel-inline" htmlFor="q-csv-invalid-bytes">Invalid bytes</label>
-              <select id="q-csv-invalid-bytes" className="q-select" value={onInvalid} onChange={(e) => setOnInvalid(e.target.value)}>
-                <option value="fail">Fail on invalid byte</option>
-                <option value="skip-row">Skip offending row</option>
-                <option value="replace">Replace with �</option>
-              </select>
-            </div>
-            <div className="q-trow">
-              <button className="q-btn" disabled={csvSqlTransformDisabled} onClick={() => void doSqlPreview()}>Preview SQL</button>
-              <button className="q-btn q-btn-primary" disabled={csvSqlTransformDisabled || selectedCount === 0} onClick={doConvert}>Convert → .sql</button>
-            </div>
-            {parsedNullValues.overflow && <div id="q-csv-null-values-error" className="q-thint" role="alert">NULL tokens exceed the {TOOLS_CSV_NULL_TOKEN_LIMIT}-item configuration limit.</div>}
-            {sqlPreviewText && <pre className="q-tpre">{sqlPreviewText}</pre>}
-
-            <div className="q-tsection">Column transforms (new CSV)</div>
-            {activePreview && activePreview.rows.length > 0 && (
-              <div className="q-tprev">
-                <table>
-                  <caption className="q-sr-only">Bounded CSV preview</caption>
-                  {activePreview.header.length > 0 && (<thead><tr>{activePreview.header.slice(0, TOOLS_CSV_COLUMN_DOM_LIMIT).map((h, i) => <th scope="col" key={i}>{h}</th>)}</tr></thead>)}
-                  <tbody>{activePreview.rows.slice(0, 6).map((r, i) => (<tr key={i}>{r.slice(0, TOOLS_CSV_COLUMN_DOM_LIMIT).map((cc, j) => <td key={j}>{cc}</td>)}</tr>))}</tbody>
-                </table>
-              </div>
-            )}
-            {previewColumnsOmitted > 0 && (
-              <div className="q-thint">Preview materializes the first {TOOLS_CSV_COLUMN_DOM_LIMIT} columns; {previewColumnsOmitted} additional columns are omitted.</div>
-            )}
-            {activePreview && activePreview.rows.length === 0 && (
-              <div className="q-thint">No preview data rows.</div>
-            )}
-            <div className="q-trow">
-              <select className="q-select" aria-label="Column to drop" value={dropCol} onChange={(e) => setDropCol(Number(e.target.value))}>
-                {renderedSchema.map((c, i) => (<option key={i} value={i}>{c.name}</option>))}
-              </select>
-              <button className="q-btn" disabled={csvTransformDisabled || activeSchema.length === 0} onClick={doDrop}>Drop column</button>
-            </div>
-            <div className="q-trow">
-              <input className="q-select" aria-label="Constant column value" placeholder="constant value" maxLength={TOOLS_CSV_VALUE_INPUT_LIMIT} value={addVal} onChange={(e) => setAddVal(boundedToolsInput(e.target.value, TOOLS_CSV_VALUE_INPUT_LIMIT))} />
-              <button className="q-btn" disabled={csvTransformDisabled} onClick={doAdd}>Add column</button>
-            </div>
-            {hasHeader && <div className="q-thint">The constant value is also written as the new header cell.</div>}
-
-            <div className="q-tsection">Mask / pseudonymize → new CSV</div>
-            <div className="q-colcfg" role="group" aria-label="Redaction mode by column">
-              {renderedSchema.map((c, i) => (
-                <div className="q-colrow" key={i}>
-                  <span className="q-colname" style={{ border: "none", background: "transparent" }}>{c.name}</span>
-                  <select className="q-coltype" aria-label={`Redaction mode for column ${i + 1}: ${c.name || `column ${i + 1}`}`} value={redactModes[i] ?? "off"} onChange={(e) => setRedactModes((p) => ({ ...p, [i]: e.target.value }))}>
-                    <option value="off">keep</option>
-                    <option value="null">blank</option>
-                    <option value="fixed">fixed</option>
-                    <option value="hash">keyed pseudonym (new key per export)</option>
-                    <option value="email">email a***@…</option>
-                  </select>
-                </div>
-              ))}
-            </div>
-            <div className="q-trow">
-              <label className="q-tlabel q-tlabel-inline" htmlFor="q-csv-redaction-fixed">Fixed replacement</label>
-              <input id="q-csv-redaction-fixed" className="q-select" maxLength={TOOLS_CSV_VALUE_INPUT_LIMIT} value={redactFixed} onChange={(e) => setRedactFixed(boundedToolsInput(e.target.value, TOOLS_CSV_VALUE_INPUT_LIMIT))} />
-              <button className="q-btn q-btn-primary" disabled={csvTransformDisabled || redactCols.length === 0} onClick={doRedact}>Create masked copy →</button>
-            </div>
-
-            <div className="q-tsection">Filter / dedupe / sample → new CSV</div>
-            <div className="q-trow">
-              <select className="q-select" aria-label="Filter column" value={filterCol} onChange={(e) => setFilterCol(Number(e.target.value))}>
-                {renderedSchema.map((c, i) => (<option key={i} value={i}>{c.name}</option>))}
-              </select>
-              <select className="q-select" aria-label="Filter operation" value={filterOp} onChange={(e) => setFilterOp(e.target.value)}>
-                <option value="contains">contains</option>
-                <option value="eq">equals</option>
-                <option value="ne">not equals</option>
-                <option value="gt">&gt; (number)</option>
-                <option value="lt">&lt; (number)</option>
-                <option value="empty">is empty</option>
-                <option value="nonempty">is not empty</option>
-              </select>
-            </div>
-            <div className="q-trow">
-              {needsValue && <input className="q-select" aria-label="Filter comparison value" placeholder="value" maxLength={TOOLS_CSV_VALUE_INPUT_LIMIT} value={filterVal} onChange={(e) => setFilterVal(boundedToolsInput(e.target.value, TOOLS_CSV_VALUE_INPUT_LIMIT))} />}
-              <label className="q-check"><input type="checkbox" checked={filterNeg} onChange={(e) => setFilterNeg(e.target.checked)} /> invert</label>
-              <button className="q-btn q-btn-primary" disabled={csvTransformDisabled || activeSchema.length === 0} onClick={doFilter}>Filter rows →</button>
-            </div>
-            <div className="q-trow">
-              <label className="q-tlabel q-tlabel-inline" htmlFor="q-csv-dedupe-key">Dedupe by</label>
-              <select id="q-csv-dedupe-key" className="q-select" value={dedupeKey} onChange={(e) => setDedupeKey(Number(e.target.value))}>
-                <option value={-1}>whole row</option>
-                {renderedSchema.map((c, i) => (<option key={i} value={i}>{c.name}</option>))}
-              </select>
-              <button className="q-btn" disabled={csvTransformDisabled} onClick={doDedupe}>Dedupe →</button>
-            </div>
-            <div className="q-trow">
-              <label className="q-tlabel q-tlabel-inline" htmlFor="q-csv-sample-interval">Keep every Nth row</label>
-              <input id="q-csv-sample-interval" className="q-num" type="number" min={2} value={sampleEvery} onChange={(e) => setSampleEvery(Math.max(2, Number(e.target.value) || 2))} />
-              <button className="q-btn" disabled={csvTransformDisabled} onClick={doSampleCsv}>Sample →</button>
-            </div>
-
-            <div className="q-tsection">Export → JSONL</div>
-            <div className="q-trow">
-              <label className="q-check">
-                <input type="checkbox" checked={jsonlNumbers} onChange={(e) => setJsonlNumbers(e.target.checked)} /> Type unambiguous numeric values
-              </label>
-              <button className="q-btn" disabled={csvTransformDisabled} onClick={doExportJsonl} title="Newline-delimited JSON, one object per row">JSONL</button>
-            </div>
-            <div className="q-trow">
-              <button className="q-btn" disabled={csvTransformDisabled} onClick={() => void doCopyMarkdown()} title="Copy the preview as a Markdown table">Copy preview as Markdown</button>
-            </div>
-
-            <div className="q-tsection">Profile (sampled)</div>
-            <button className="q-btn" disabled={csvTransformDisabled} onClick={() => void doProfile()}>Profile columns</button>
-            {activeProfile && (
-              <div className="q-profile">
-                <div className="q-thint">{activeProfile.recordsScanned} rows scanned{activeProfile.truncated ? " (sample)" : ""}{activeProfile.raggedRows > 0 ? ` · ${activeProfile.raggedRows} ragged rows` : ""}</div>
-                {activeProfile.columns.length === 0 && <div className="q-thint">No profile columns returned.</div>}
-                {activeProfile.columns.slice(0, TOOLS_CSV_COLUMN_DOM_LIMIT).map((c, i) => {
-                  const total = c.nonNull + c.null;
-                  const nullPct = total > 0 ? Math.round((c.null / total) * 100) : 0;
-                  return (
-                    <div className="q-prof" key={i}>
-                      <div className="q-prof-h"><span className="q-tcol-n">{c.name}</span><span className="q-tcol-t">{c.sqlType}</span></div>
-                      <div className="q-thint">null {nullPct}% · distinct {c.distinct}{c.distinctCapped ? "+" : ""} · min {c.min || "—"} · max {c.max || "—"}</div>
-                      {c.top.length > 0 && <div className="q-thint">top: {c.top.slice(0, 4).map((t) => `${t.value || "∅"}×${t.count}`).join(", ")}</div>}
-                    </div>
-                  );
-                })}
-                {profileColumnsOmitted > 0 && <div className="q-thint">Profile materializes the first {TOOLS_CSV_COLUMN_DOM_LIMIT} columns; {profileColumnsOmitted} additional columns are omitted.</div>}
-              </div>
-            )}
-          </>
+          <CsvToolsPanel
+            {...{
+              delim, delims, onDelimChange, activeInspect, dialectOrigin: dialectRef.current.origin, hasHeader,
+              onHeaderChange, currentCsvRefreshPending, csvWarnings, renderedCsvWarnings, csvWarningsOmitted,
+              tableName, setTableName, selectedCount, activeCols, renderedCols, setCol, includeCreate,
+              setIncludeCreate, typeOptions, schemaColumnsOmitted, insertMode, setInsertMode, batchSize,
+              setBatchSize, nullValue, setNullValue, parsedNullValues, onInvalid, setOnInvalid,
+              csvSqlTransformDisabled, doSqlPreview, doConvert, sqlPreviewText, activePreview,
+              previewColumnsOmitted, dropCol, setDropCol, renderedSchema, csvTransformDisabled, activeSchema,
+              doDrop, addVal, setAddVal, doAdd, redactModes, setRedactModes, redactFixed, setRedactFixed,
+              redactCols, doRedact, filterCol, setFilterCol, filterOp, setFilterOp, needsValue, filterVal,
+              setFilterVal, filterNeg, setFilterNeg, doFilter, dedupeKey, setDedupeKey, doDedupe,
+              sampleEvery, setSampleEvery, doSampleCsv, jsonlNumbers, setJsonlNumbers, doExportJsonl,
+              doCopyMarkdown, doProfile, activeProfile, profileColumnsOmitted,
+            }}
+          />
         ) : isSql ? (
-          <>
-            <button className="q-btn q-btn-primary" disabled={toolBusy} onClick={() => void doAnalyze()}>
-              {analysisJob || analysisPending ? "Analyzing…" : sqlSummary ? "Re-analyze dump" : "Analyze dump"}
-            </button>
-            <div className="q-thint" role="note">
-              Exports contain only analyzed CREATE/INSERT/REPLACE regions. Session preamble, ALTER/DROP, triggers, and other DML are omitted; add any required SQL before re-import.
-            </div>
-            {analysisPending && !analysisJob && <div className="q-analysis-progress">Starting analysis…</div>}
-            {analysisJob && (
-              <div className="q-analysis-progress" role="status" aria-live="polite">
-                <span>{jobProgressLabel(analysisJob)}{analysisJob.note ? ` · ${analysisJob.note}` : ""}</span>
-                <button className="q-btn" onClick={() => void onCancelJob(analysisJob.id)}>Cancel analysis</button>
-              </div>
-            )}
-            {sqlSummary && (
-              <>
-                <div className="q-thint">
-                  CREATE {sqlSummary.createTables} · INSERT {sqlSummary.insertTables} · DEFINER {sqlSummary.definerCount}
-                </div>
-                <div className="q-trow">
-                  <button className="q-btn" disabled={toolBusy} onClick={doSplit} title="Write one .sql file per table into a folder">Split by table → folder</button>
-                  <button className="q-btn" disabled={toolBusy} onClick={() => doSchema("")} title="Export the whole-dump schema (DDL only)">Whole schema</button>
-                </div>
-                <div className="q-trow">
-                  <button className="q-btn q-btn-primary" disabled={toolBusy} onClick={doSample} title="Small shareable dump: each table's DDL + first N rows">Dev fixture →</button>
-                  <label className="q-tlabel q-tlabel-inline" htmlFor="q-sql-sample-rows">Rows per table</label>
-                  <input id="q-sql-sample-rows" className="q-num" type="number" min={1} value={sampleRows} onChange={(e) => setSampleRows(Math.max(1, Number(e.target.value) || 1))} />
-                </div>
-                <div className="q-trow">
-                  <button className="q-btn" disabled={toolBusy} onClick={() => void doLint()} title="Report dump issues (empty tables, DEFINER, mixed charsets, largest tables)">Lint dump</button>
-                </div>
-                {lint && (
-                  <div className="q-profile">
-                    {lint.findings.length === 0 && <div className="q-thint">No lint findings.</div>}
-                    {lint.findings.map((fdg, i) => (
-                      <div className={"q-lint q-lint-" + fdg.severity} key={i}>
-                        <span className="q-lint-t">{fdg.title}</span>
-                        {fdg.detail && <span className="q-thint">{fdg.detail}</span>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div id="q-sql-tables-label" className="q-tlabel">Tables ({sqlSummary.tables.length}) — extract / schema / data</div>
-                <div className="q-trow">
-                  <input
-                    className="q-select"
-                    type="search"
-                    maxLength={256}
-                    aria-label="Filter analyzed SQL tables"
-                    placeholder="Filter tables"
-                    value={sqlTableFilter}
-                    onChange={(event) => setSqlTableFilter(event.target.value)}
-                  />
-                  <span className="q-thint">{filteredSqlTables.length} matching</span>
-                </div>
-                <div className="q-ttables" role="list" aria-labelledby="q-sql-tables-label">
-                  {filteredSqlTables.length === 0 && (
-                    <div className="q-thint" role="listitem">{sqlSummary.tables.length === 0 ? "No tables found in the analyzed dump." : "No tables match the current filter."}</div>
-                  )}
-                  {visibleSqlTables.map((t) => (
-                    <div className="q-ttable" role="listitem" key={`${t.name}:${t.createOffset}:${t.insertOffset}`}>
-                      <span className="q-tcol-n" title={t.name}>{t.name}</span>
-                      <span className="q-tcol-sz">{fmtBytes(t.bytes)}</span>
-                      <span className="q-tbtns">
-                        <button type="button" className="q-icon" aria-label={`Extract analyzed regions for table ${t.name}`} disabled={toolBusy} title="Extract analyzed CREATE/INSERT/REPLACE regions" onClick={() => doExtract(t.name)}>⤓</button>
-                        <button type="button" className="q-icon" aria-label={`Export schema for table ${t.name}`} disabled={toolBusy} title="Schema only (DDL)" onClick={() => doSchema(t.name)}>S</button>
-                        <button type="button" className="q-icon" aria-label={`Export data for table ${t.name}`} disabled={toolBusy || t.insertOffset < 0} title="Data only (INSERTs)" onClick={() => doData(t.name)}>D</button>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                {filteredSqlTables.length > SQL_TABLE_PAGE_SIZE && (
-                  <div className="q-trow" aria-label="SQL table result pages">
-                    <button type="button" className="q-btn" disabled={visibleSqlTablePage === 0} onClick={() => setSqlTablePage((page) => Math.max(0, page - 1))}>Previous tables</button>
-                    <span className="q-thint">Page {visibleSqlTablePage + 1} of {sqlTablePageCount}</span>
-                    <button type="button" className="q-btn" disabled={visibleSqlTablePage + 1 >= sqlTablePageCount} onClick={() => setSqlTablePage((page) => Math.min(sqlTablePageCount - 1, page + 1))}>Next tables</button>
-                  </div>
-                )}
-              </>
-            )}
-
-            <div className="q-tsection">Find / replace → new file</div>
-            <input
-              className="q-select"
-              aria-label="Find SQL text"
-              aria-describedby={sqlReplaceInputInfo ? "q-sql-replace-input-limit" : undefined}
-              placeholder="find text"
-              value={find}
-              maxLength={SQL_FIND_INPUT_MAX_BYTES}
-              onChange={(event) => updateSqlFind(event.target.value)}
-            />
-            <input
-              className="q-select"
-              aria-label="Replace SQL text with"
-              aria-describedby={sqlReplaceInputInfo ? "q-sql-replace-input-limit" : undefined}
-              placeholder="replace with"
-              value={repl}
-              maxLength={SQL_REPLACEMENT_INPUT_MAX_BYTES}
-              onChange={(event) => updateSqlReplacement(event.target.value)}
-            />
-            {sqlReplaceInputInfo && (
-              <div id="q-sql-replace-input-limit" className="q-thint" role="status" aria-live="polite">
-                {sqlReplaceInputInfo}
-              </div>
-            )}
-            <div className="q-trow">
-              <label className="q-check">
-                <input type="checkbox" checked={sqlReplaceCaseInsensitive} onChange={(event) => setSqlReplaceCaseInsensitive(event.target.checked)} /> ignore case
-              </label>
-              <label className="q-check">
-                <input type="checkbox" checked={sqlReplaceWholeWord} onChange={(event) => setSqlReplaceWholeWord(event.target.checked)} /> whole word
-              </label>
-              <button className="q-btn q-btn-primary" disabled={toolBusy || !find} onClick={doReplace}>Replace → file</button>
-            </div>
-            <div className="q-thint" role="note">
-              Plain replacement updates SQL string values only, then recalculates PHP/WordPress serialized byte lengths before writing the copy. Comments, identifiers, and routine bodies are left unchanged; regex replacement remains unavailable for serialized dumps.
-            </div>
-
-            <div className="q-tsection">Reshape INSERTs → new file</div>
-            <div className="q-trow">
-              <select className="q-select" aria-label="INSERT reshape mode" value={reshapeMode} onChange={(e) => setReshapeMode(e.target.value)}>
-                <option value="single">Explode → one row per INSERT</option>
-                <option value="multi">Batch → extended INSERTs</option>
-              </select>
-              {reshapeMode === "multi" && (
-                <>
-                  <label className="q-tlabel q-tlabel-inline" htmlFor="q-sql-reshape-batch">Rows per INSERT</label>
-                  <input id="q-sql-reshape-batch" className="q-num" type="number" min={1} value={reshapeBatch} onChange={(e) => setReshapeBatch(Math.max(1, Number(e.target.value) || 1))} />
-                </>
-              )}
-            </div>
-            <div className="q-trow">
-              <button className="q-btn q-btn-primary" disabled={toolBusy} onClick={doReshape}>Reshape → file</button>
-              <span className="q-thint">Changes statement grouping. Use only when statement-level triggers, atomicity, rollback, and database side effects are acceptable.</span>
-            </div>
-
-            <div className="q-tsection">Schema diff (vs another open dump)</div>
-            {sqlOthers.length === 0 ? (
-              <div className="q-thint">Open a second .sql dump to compare.</div>
-            ) : (
-              <>
-                <div className="q-trow">
-                  <select className="q-select" aria-label="Dump to compare" value={diffTarget} onChange={(e) => onDiffTargetChange(e.target.value)}>
-                    <option value="">choose a dump…</option>
-                    {sqlOthers.map((o) => (<option key={o.id} value={o.id}>{o.name}</option>))}
-                  </select>
-                  <button className="q-btn q-btn-primary" disabled={toolBusy || !diffTarget} onClick={() => void doDiff()}>Diff schemas</button>
-                </div>
-                <div className="q-thint">Both dumps must be analyzed first (Analyze dump).</div>
-                {visibleDiff && (
-                  <div className="q-profile">
-                    <div className="q-thint">{visibleDiff.fileA} → {visibleDiff.fileB} · {visibleDiff.unchangedCount} unchanged</div>
-                    {visibleDiff.addedTables.length > 0 && <div className="q-lint q-lint-info"><span className="q-lint-t">+ {visibleDiff.addedTables.length} tables</span><span className="q-thint">{boundedNames(visibleDiff.addedTables)}</span></div>}
-                    {visibleDiff.removedTables.length > 0 && <div className="q-lint q-lint-warn"><span className="q-lint-t">− {visibleDiff.removedTables.length} tables</span><span className="q-thint">{boundedNames(visibleDiff.removedTables)}</span></div>}
-                    {visibleDiff.changedTables.slice(0, SQL_DIFF_CHANGED_LIMIT).map((t, i) => (
-                      <div className="q-prof" key={i}>
-                        <div className="q-prof-h"><span className="q-tcol-n">{t.name}</span></div>
-                        {t.addedColumns.length > 0 && <div className="q-thint">+ {boundedItemNames(t.addedColumns)}</div>}
-                        {t.removedColumns.length > 0 && <div className="q-thint">− {boundedItemNames(t.removedColumns)}</div>}
-                        {t.changedColumns.slice(0, SQL_DIFF_DETAIL_LIMIT).map((c, j) => (<div className="q-thint" key={j}>~ {c.name}: {c.old} → {c.new}</div>))}
-                        {t.changedColumns.length > SQL_DIFF_DETAIL_LIMIT && <div className="q-thint">{t.changedColumns.length - SQL_DIFF_DETAIL_LIMIT} more changed columns</div>}
-                        {t.status === "unknown" && <div className="q-thint">Comparison incomplete{t.reason ? `: ${t.reason}` : "."}</div>}
-                        {t.identityChanged && <div className="q-thint">Identity: {t.identityChanged.old} → {t.identityChanged.new}</div>}
-                        {t.columnOrderChanged && <div className="q-thint">Column order changed: {boundedNames(t.oldColumnOrder)} → {boundedNames(t.newColumnOrder)}</div>}
-                        {t.addedConstraints.length > 0 && <div className="q-thint">+ constraints: {boundedNames(t.addedConstraints)}</div>}
-                        {t.removedConstraints.length > 0 && <div className="q-thint">− constraints: {boundedNames(t.removedConstraints)}</div>}
-                        {t.addedIndexes.length > 0 && <div className="q-thint">+ indexes: {boundedNames(t.addedIndexes)}</div>}
-                        {t.removedIndexes.length > 0 && <div className="q-thint">− indexes: {boundedNames(t.removedIndexes)}</div>}
-                        {t.changedOptions.slice(0, SQL_DIFF_DETAIL_LIMIT).map((option, j) => (
-                          <div className="q-thint" key={`option-${j}`}>~ {option.name}: {option.old} → {option.new}</div>
-                        ))}
-                        {t.changedOptions.length > SQL_DIFF_DETAIL_LIMIT && <div className="q-thint">{t.changedOptions.length - SQL_DIFF_DETAIL_LIMIT} more changed table options</div>}
-                      </div>
-                    ))}
-                    {visibleDiff.changedTables.length > SQL_DIFF_CHANGED_LIMIT && (
-                      <div className="q-thint">{visibleDiff.changedTables.length - SQL_DIFF_CHANGED_LIMIT} additional changed tables are not rendered in this bounded view.</div>
-                    )}
-                    {visibleDiff.addedTables.length === 0 && visibleDiff.removedTables.length === 0 && visibleDiff.changedTables.length === 0 && (
-                      <div className="q-thint">No structural differences.</div>
-                    )}
-                  </div>
-                )}
-              </>
-            )}
-          </>
+          <SqlToolsPanel
+            {...{
+              toolBusy, doAnalyze, analysisJob, analysisPending, sqlSummary, onCancelJob, doSplit, doSchema,
+              doSample, sampleRows, setSampleRows, doLint, lint, sqlTableFilter, setSqlTableFilter,
+              filteredSqlTables, visibleSqlTables, doExtract, doData, visibleSqlTablePage, sqlTablePageCount,
+              setSqlTablePage, sqlReplaceInputInfo, find, updateSqlFind, repl, updateSqlReplacement,
+              sqlReplaceCaseInsensitive, setSqlReplaceCaseInsensitive, sqlReplaceWholeWord,
+              setSqlReplaceWholeWord, doReplace, reshapeMode, setReshapeMode, reshapeBatch, setReshapeBatch,
+              doReshape, sqlOthers, diffTarget, onDiffTargetChange, doDiff, visibleDiff,
+            }}
+          />
         ) : (
           <div className="q-tools-unsupported" role="status">
             Data tools are available only for files detected as CSV, TSV, or SQL. No operation can run for this file type.
