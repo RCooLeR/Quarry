@@ -15,7 +15,7 @@
     "build": "node scripts/check-privileged-webview.mjs && tsc && vite build --mode production && node scripts/check-bundle-budget.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:a11y": "vitest run tests/AxeAccessibility.test.ts"
+    "test:a11y": "vitest run tests/app/AxeAccessibility.test.ts"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.1",

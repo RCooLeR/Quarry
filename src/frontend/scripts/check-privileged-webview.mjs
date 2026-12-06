@@ -63,13 +63,13 @@ if (!/DefaultContextMenuDisabled:\s*true\b/.test(mainGo)) {
 }
 
 const frontendMain = await readFile(join(sourceRoot, "main.tsx"), "utf8");
-if (!/import\s*\{\s*installNavigationPolicy\s*\}\s*from\s*["']\.\/navigationPolicy["']/.test(frontendMain)) {
+if (!/import\s*\{\s*installNavigationPolicy\s*\}\s*from\s*["']\.\/app\/navigationPolicy["']/.test(frontendMain)) {
   fail("main.tsx does not import the privileged WebView navigation policy");
 }
 if (!/\binstallNavigationPolicy\s*\(\s*\)/.test(frontendMain)) {
   fail("main.tsx does not install the privileged WebView navigation policy before rendering");
 }
-const navigationPolicy = await readFile(join(sourceRoot, "navigationPolicy.ts"), "utf8");
+const navigationPolicy = await readFile(join(sourceRoot, "app", "navigationPolicy.ts"), "utf8");
 if (!/addEventListener\(\s*["']contextmenu["']/.test(navigationPolicy)
     || !/removeEventListener\(\s*["']contextmenu["']/.test(navigationPolicy)) {
   fail("the cross-platform DOM context-menu backstop is not installed and removable");

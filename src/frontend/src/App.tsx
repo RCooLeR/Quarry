@@ -1,43 +1,43 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { AppLifecycle, FileService } from "../bindings/github.com/quarry/quarry-wails3";
-import type { QuarryEditor, FileMetaData, StagingStateData, WindowStatus } from "./editor/QuarryEditor";
-import { RequestGenerationGate } from "./requestGeneration";
-import type { ActiveRequestToken, FileRequestToken } from "./requestGeneration";
-import { isSQLAnalysisJob, jobProgressLabel, reduceJobEvent } from "./jobState";
-import type { ActiveJobState, JobEventType } from "./jobState";
-import { presentSearchPage } from "./searchPresentation";
-import { closeBackendSession, resolveApplicationClose, resolveTabForClose } from "./closeSafety";
-import type { CloseChoice, CloseDecisionContext, CloseScope } from "./closeSafety";
-import UnsavedChangesDialog from "./UnsavedChangesDialog";
-import PanelErrorBoundary from "./PanelErrorBoundary";
-import { normalizeSqlSummary } from "./bridgePayloads";
-import type { NormalizedSqlSummaryResult } from "./bridgePayloads";
-import { cacheSqlAnalysis } from "./sqlAnalysisCache";
-import Sidebar from "./Sidebar";
-import MenuBar from "./MenuBar";
-import type { MenuDef, MenuItem } from "./MenuBar";
-import CommandPalette from "./CommandPalette";
-import type { Command } from "./CommandPalette";
-import XRay from "./XRay";
-import type { XRayRegion } from "./XRay";
-import { formatBuildInfo } from "./buildInfo";
-import { modalBackgroundAttributes, navigateActionList, primaryShortcut } from "./accessibilityNavigation";
+import { loadQuarryEditor } from "./features/editor";
+import type { QuarryEditor, FileMetaData, StagingStateData, WindowStatus } from "./features/editor";
+import { RequestGenerationGate } from "./app/requestGeneration";
+import type { ActiveRequestToken, FileRequestToken } from "./app/requestGeneration";
+import { isSQLAnalysisJob, jobProgressLabel, reduceJobEvent } from "./state/jobState";
+import type { ActiveJobState, JobEventType } from "./state/jobState";
+import { presentSearchPage } from "./features/search";
+import { closeBackendSession, resolveApplicationClose, resolveTabForClose, UnsavedChangesDialog } from "./features/close-safety";
+import type { CloseChoice, CloseDecisionContext, CloseScope } from "./features/close-safety";
+import PanelErrorBoundary from "./app/PanelErrorBoundary";
+import { normalizeSqlSummary } from "./api/bridgePayloads";
+import type { NormalizedSqlSummaryResult } from "./api/bridgePayloads";
+import { cacheSqlAnalysis } from "./app/sqlAnalysisCache";
+import Sidebar from "./app/Sidebar";
+import MenuBar from "./app/MenuBar";
+import type { MenuDef, MenuItem } from "./app/MenuBar";
+import { CommandPalette } from "./features/palette";
+import type { Command } from "./features/palette";
+import { XRay } from "./features/xray";
+import type { XRayRegion } from "./features/xray";
+import { formatBuildInfo } from "./app/buildInfo";
+import { modalBackgroundAttributes, navigateActionList, primaryShortcut } from "./lib/a11y/accessibilityNavigation";
 import {
   initialNotificationState,
   notificationDetailsText,
   notificationReducer,
-} from "./notificationState";
+} from "./state/notificationState";
 import type {
   NotificationAction,
   NotificationInput,
   NotificationOwner,
-} from "./notificationState";
+} from "./state/notificationState";
 import {
   hasSourcePathInput,
   isBoundedSourcePathInput,
   SOURCE_PATH_INPUT_MAX_CODE_UNITS,
-} from "./sourcePathInput";
+} from "./lib/limits/sourcePathInput";
 import {
   browserLocalStorage,
   clearWorkspacePathData,
@@ -50,25 +50,25 @@ import {
   persistSessionPaths,
   saveByteOffsets,
   saveTheme,
-} from "./workspacePrivacy";
-import type { QuarryTheme, StoredBookmarks, WorkspacePreferences } from "./workspacePrivacy";
-import { mergeCsvDetection } from "./csvDialect";
-import type { CsvDialect } from "./csvDialect";
-import { normalizeSurfaceForFile } from "./activeSurface";
-import { normalizeNativeDrop } from "./nativeDrop";
-import { boundedPaletteTables, MAX_OPEN_FILE_SESSIONS } from "./productLimits";
+} from "./app/workspacePrivacy";
+import type { QuarryTheme, StoredBookmarks, WorkspacePreferences } from "./app/workspacePrivacy";
+import { mergeCsvDetection } from "./lib/csv/csvDialect";
+import type { CsvDialect } from "./lib/csv/csvDialect";
+import { normalizeSurfaceForFile } from "./app/activeSurface";
+import { normalizeNativeDrop } from "./app/nativeDrop";
+import { boundedPaletteTables, MAX_OPEN_FILE_SESSIONS } from "./lib/limits/productLimits";
 import {
   boundedUtf8Text,
   SEARCH_PLAIN_INPUT_MAX_BYTES,
   SEARCH_REGEX_INPUT_MAX_BYTES,
-} from "./textInputLimits";
-import "./quarry.css";
+} from "./lib/limits/textInputLimits";
+import "./styles/quarry.css";
 
-const loadTools = () => import("./Tools");
-const loadCsvGrid = () => import("./CsvGrid");
-const loadHexView = () => import("./HexView");
-const loadDiffView = () => import("./DiffView");
-const loadHelp = () => import("./Help");
+import { loadCsvGrid } from "./features/csv";
+import { loadDiffView } from "./features/diff";
+import { loadHelp } from "./features/help";
+import { loadHexView } from "./features/hex";
+import { loadTools } from "./features/tools";
 
 type LazyPanel = "tools" | "csv" | "hex" | "diff" | "help";
 type LazyPanelEpochs = Record<LazyPanel, number>;
@@ -892,7 +892,7 @@ function App() {
     const initialTheme = initialSettings.theme;
     const initialBytes = initialSettings.showByteOffsets;
     const host = hostRef.current;
-    const ready = import("./editor/QuarryEditor").then(({ QuarryEditor: Editor }) => {
+    const ready = loadQuarryEditor().then(({ QuarryEditor: Editor }) => {
       if (cancelled) throw new Error("editor initialization was cancelled");
       const instance = new Editor(host, {
         onStatus: recordEditorStatus,
