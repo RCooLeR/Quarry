@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { RequestGenerationGate } from "../../src/app/requestGeneration";
+import { RequestGenerationGate } from "../../src/lib/requests/requestGeneration";
 
 interface Deferred<T> {
   promise: Promise<T>;

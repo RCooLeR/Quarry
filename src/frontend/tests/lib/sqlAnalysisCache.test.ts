@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeSqlSummary } from "../../src/api/bridgePayloads";
-import { cacheSqlAnalysis, MAX_SQL_ANALYSIS_CACHE_ENTRIES } from "../../src/app/sqlAnalysisCache";
+import { cacheSqlAnalysis, MAX_SQL_ANALYSIS_CACHE_ENTRIES } from "../../src/state/sqlAnalysisCache";
 
 describe("SQL analysis cache", () => {
   it("retains only the newest bounded summaries and refreshes recency", () => {

@@ -1,43 +1,40 @@
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Events } from "@wailsio/runtime";
 import { AppLifecycle, FileService } from "../bindings/github.com/quarry/quarry-wails3";
-import { loadQuarryEditor } from "./features/editor";
-import type { QuarryEditor, FileMetaData, StagingStateData, WindowStatus } from "./features/editor";
-import { RequestGenerationGate } from "./app/requestGeneration";
-import type { ActiveRequestToken, FileRequestToken } from "./app/requestGeneration";
-import { isSQLAnalysisJob, jobProgressLabel, reduceJobEvent } from "./state/jobState";
-import type { ActiveJobState, JobEventType } from "./state/jobState";
-import { presentSearchPage } from "./features/search";
-import { closeBackendSession, resolveApplicationClose, resolveTabForClose, UnsavedChangesDialog } from "./features/close-safety";
-import type { CloseChoice, CloseDecisionContext, CloseScope } from "./features/close-safety";
-import PanelErrorBoundary from "./app/PanelErrorBoundary";
 import { normalizeSqlSummary } from "./api/bridgePayloads";
 import type { NormalizedSqlSummaryResult } from "./api/bridgePayloads";
-import { cacheSqlAnalysis } from "./app/sqlAnalysisCache";
-import Sidebar from "./app/Sidebar";
-import MenuBar from "./app/MenuBar";
-import type { MenuDef, MenuItem } from "./app/MenuBar";
-import { CommandPalette } from "./features/palette";
-import type { Command } from "./features/palette";
-import { XRay } from "./features/xray";
-import type { XRayRegion } from "./features/xray";
+import { normalizeSurfaceForFile } from "./app/activeSurface";
+import { EditPreparationService, FileStateService } from "./app/bridgeServices";
 import { formatBuildInfo } from "./app/buildInfo";
-import { modalBackgroundAttributes, navigateActionList, primaryShortcut } from "./lib/a11y/accessibilityNavigation";
-import {
-  initialNotificationState,
-  notificationDetailsText,
-  notificationReducer,
-} from "./state/notificationState";
+import EmptyWorkspace from "./app/EmptyWorkspace";
+import JobBar from "./app/JobBar";
+import { initialLazyPanelEpochs, retryLazyPanelEpoch } from "./app/lazyPanels";
+import type { MenuDef } from "./app/MenuBar";
+import { normalizeNativeDrop } from "./app/nativeDrop";
+import NotificationBanner from "./app/NotificationBanner";
+import PanelErrorBoundary from "./app/PanelErrorBoundary";
+import { RequestGenerationGate } from "./lib/requests/requestGeneration";
+import type { ActiveRequestToken, FileRequestToken } from "./lib/requests/requestGeneration";
+import Sidebar from "./app/Sidebar";
+import { cacheSqlAnalysis } from "./state/sqlAnalysisCache";
+import StatusBar from "./app/StatusBar";
+import TopBar from "./app/TopBar";
+import { useBackendJobs } from "./app/useBackendJobs";
+import { useModalFocus } from "./app/useModalFocus";
+import { useOperationNotifications } from "./app/useOperationNotifications";
+import { buildWorkbenchCommands, buildWorkbenchMenus, tableJumpCommands } from "./app/workbenchMenus";
+import type { WorkbenchMenuActions, WorkbenchMenuState } from "./app/workbenchMenus";
 import type {
-  NotificationAction,
-  NotificationInput,
-  NotificationOwner,
-} from "./state/notificationState";
-import {
-  hasSourcePathInput,
-  isBoundedSourcePathInput,
-  SOURCE_PATH_INPUT_MAX_CODE_UNITS,
-} from "./lib/limits/sourcePathInput";
+  ActiveInteractiveSearch,
+  FileStateResult,
+  LineResolution,
+  PendingTabCloseFocus,
+  SearchContext,
+  SearchResultsSession,
+  StagedEditData,
+  Tab,
+  TabEditState,
+} from "./app/workbenchTypes";
 import {
   browserLocalStorage,
   clearWorkspacePathData,
@@ -52,193 +49,51 @@ import {
   saveTheme,
 } from "./app/workspacePrivacy";
 import type { QuarryTheme, StoredBookmarks, WorkspacePreferences } from "./app/workspacePrivacy";
+import { BookmarksPanel } from "./features/bookmarks";
+import {
+  CloseReviewDialog,
+  closeBackendSession,
+  resolveApplicationClose,
+  resolveTabForClose,
+  UnsavedChangesDialog,
+} from "./features/close-safety";
+import type { CloseChoice, CloseDecisionContext, CloseScope } from "./features/close-safety";
+import { loadCsvGrid } from "./features/csv";
+import { loadDiffView, StagedEditsPanel } from "./features/diff";
+import { loadQuarryEditor } from "./features/editor";
+import type { QuarryEditor, FileMetaData, StagingStateData, WindowStatus } from "./features/editor";
+import { LoadingHelpDialog, loadHelp } from "./features/help";
+import { loadHexView } from "./features/hex";
+import { CommandPalette } from "./features/palette";
+import type { Command } from "./features/palette";
+import {
+  FindBar,
+  GOTO_POSITION_INPUT_MAX_CODE_UNITS,
+  GotoBar,
+  presentSearchPage,
+  SearchResults,
+  searchInputLimitMessage,
+} from "./features/search";
+import { loadTools } from "./features/tools";
+import { XRay, xrayRegionsFromAnalysis } from "./features/xray";
+import type { XRayRegion } from "./features/xray";
+import { modalBackgroundAttributes } from "./lib/a11y/accessibilityNavigation";
 import { mergeCsvDetection } from "./lib/csv/csvDialect";
 import type { CsvDialect } from "./lib/csv/csvDialect";
-import { normalizeSurfaceForFile } from "./app/activeSurface";
-import { normalizeNativeDrop } from "./app/nativeDrop";
-import { boundedPaletteTables, MAX_OPEN_FILE_SESSIONS } from "./lib/limits/productLimits";
+import { fmtBytes } from "./lib/format/displayText";
+import { MAX_OPEN_FILE_SESSIONS } from "./lib/limits/productLimits";
+import {
+  isBoundedSourcePathInput,
+  SOURCE_PATH_INPUT_MAX_CODE_UNITS,
+} from "./lib/limits/sourcePathInput";
 import {
   boundedUtf8Text,
   SEARCH_PLAIN_INPUT_MAX_BYTES,
   SEARCH_REGEX_INPUT_MAX_BYTES,
 } from "./lib/limits/textInputLimits";
+import { isSQLAnalysisJob } from "./state/jobState";
+import type { NotificationOwner } from "./state/notificationState";
 import "./styles/quarry.css";
-
-import { loadCsvGrid } from "./features/csv";
-import { loadDiffView } from "./features/diff";
-import { loadHelp } from "./features/help";
-import { loadHexView } from "./features/hex";
-import { loadTools } from "./features/tools";
-
-type LazyPanel = "tools" | "csv" | "hex" | "diff" | "help";
-type LazyPanelEpochs = Record<LazyPanel, number>;
-
-const initialLazyPanelEpochs: LazyPanelEpochs = {
-  tools: 0,
-  csv: 0,
-  hex: 0,
-  diff: 0,
-  help: 0,
-};
-
-export function LoadingHelpDialog({ onClose, returnFocusTo }: {
-  onClose: () => void;
-  returnFocusTo?: HTMLElement | null;
-}) {
-  const dialogRef = useRef<HTMLElement>(null);
-  const onCloseRef = useRef(onClose);
-  const restoreFocusRef = useRef(returnFocusTo ?? null);
-  onCloseRef.current = onClose;
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.focus({ preventScroll: true });
-
-    const onKey = (event: KeyboardEvent) => {
-      // This listener runs in capture phase so the workbench's global
-      // shortcuts cannot open a second modal while the lazy Help chunk waits.
-      event.stopImmediatePropagation();
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCloseRef.current();
-      } else if (event.key === "Tab") {
-        event.preventDefault();
-        dialog?.focus({ preventScroll: true });
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "p") {
-        event.preventDefault();
-      } else if (event.key === "F1") {
-        event.preventDefault();
-      }
-    };
-    const onFocus = (event: FocusEvent) => {
-      if (event.target instanceof Node && !dialog?.contains(event.target)) {
-        dialog?.focus({ preventScroll: true });
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("focusin", onFocus, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("focusin", onFocus, true);
-      const previous = restoreFocusRef.current;
-      const restore = () => {
-        const active = document.activeElement;
-        if (
-          previous?.isConnected
-          && (active === document.body || (active instanceof Node && dialog?.contains(active)))
-        ) {
-          previous.focus({ preventScroll: true });
-        }
-      };
-      restore();
-      queueMicrotask(restore);
-    };
-  }, []);
-
-  return (
-    <div className="q-cmd-backdrop" role="presentation">
-      <section
-        ref={dialogRef}
-        className="q-close-dialog q-close-progress"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Loading help"
-        tabIndex={-1}
-        onKeyDown={(event) => event.stopPropagation()}
-      >
-        <p role="status">Loading help…</p>
-      </section>
-    </div>
-  );
-}
-
-interface Tab {
-  fileId: string;
-  meta: FileMetaData;
-  startByte: number;
-}
-
-interface PendingTabCloseFocus {
-  fileId: string;
-  invoker: HTMLElement;
-  outcome: "removed" | "retained";
-  replacementFileId?: string;
-}
-
-interface StagedEditData {
-  start: number;
-  end: number;
-  line: number;
-  old: string;
-  new: string;
-}
-
-interface TabEditState {
-  dirty: boolean;
-  staging: StagingStateData | null;
-}
-
-interface SearchContext {
-  fileId: string;
-  query: string;
-  regex: boolean;
-  caseSensitive: boolean;
-  wholeWord: boolean;
-}
-
-interface SearchResultsSession {
-  request: ActiveRequestToken;
-  context: SearchContext;
-}
-
-interface ActiveInteractiveSearch {
-  requestId: string;
-  request: ActiveRequestToken;
-}
-
-interface LineResolution {
-  offset: number;
-  resolvedLine: number;
-  exact: boolean;
-  found: boolean;
-  indexComplete: boolean;
-  limited: boolean;
-}
-interface FileStateResult { size: number; modTimeNanos: number; sameOpenedFile: boolean; changedFromOpen: boolean; }
-const MAX_XRAY_REGIONS = 512;
-const GOTO_POSITION_INPUT_MAX_CODE_UNITS = 128;
-const FileStateService = FileService as unknown as {
-  FileState: (fileId: string) => Promise<FileStateResult>;
-};
-// PrepareEditSession is generated with the other bridge methods. Keep this
-// narrow declaration next to the temporary service facets used by this file so
-// frontend tests can mock only the capability under test.
-const EditPreparationService = FileService as unknown as {
-  PrepareEditSession: (fileId: string) => Promise<StagingStateData>;
-  ReleaseCleanEditSession: (fileId: string) => Promise<StagingStateData>;
-};
-
-function fmtBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  const units = ["KiB", "MiB", "GiB", "TiB"];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(v < 10 ? 2 : 1)} ${units[i]}`;
-}
-
-function snippet(value: unknown): string {
-  return String(value ?? "").replace(/\n/g, "⏎").slice(0, 120);
-}
-
-function searchInputLimitMessage(useRegex: boolean): string {
-  return useRegex
-    ? "Regular-expression search text is limited to 64 KiB of UTF-8."
-    : "Search text is limited to 1 MiB of UTF-8.";
-}
 
 function App() {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -246,13 +101,7 @@ function App() {
   const editorReadyRef = useRef<Promise<QuarryEditor> | null>(null);
   const [storage] = useState(() => browserLocalStorage());
   const [initialSettings] = useState(() => loadLocalSettings(storage));
-  const [lazyPanelEpochs, retryLazyPanel] = useReducer(
-    (current: LazyPanelEpochs, panel: LazyPanel): LazyPanelEpochs => ({
-      ...current,
-      [panel]: current[panel] + 1,
-    }),
-    initialLazyPanelEpochs,
-  );
+  const [lazyPanelEpochs, retryLazyPanel] = useReducer(retryLazyPanelEpoch, initialLazyPanelEpochs);
   // A new lazy component object owns a new loader promise. Merely remounting
   // the same React.lazy object cannot recover from a cached import rejection.
   const Tools = useMemo(() => lazy(loadTools), [lazyPanelEpochs.tools]);
@@ -264,7 +113,6 @@ function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [status, setStatus] = useState<WindowStatus | null>(null);
-  const [notificationState, dispatchNotification] = useReducer(notificationReducer, initialNotificationState);
   const [busy, setBusy] = useState(false);
   const [path, setPath] = useState("");
   const [pathInputInfo, setPathInputInfo] = useState("");
@@ -298,8 +146,16 @@ function App() {
   // change (for example, after a same-size external rewrite).
   const [sourceRefreshEpochs, setSourceRefreshEpochs] = useState<Record<string, number>>({});
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
+  const {
+    paletteOpen,
+    helpOpen,
+    paletteReturnFocusRef,
+    helpReturnFocusRef,
+    openCommandPalette,
+    closeCommandPalette,
+    openHelp,
+    closeHelp,
+  } = useModalFocus();
   const [analyses, setAnalyses] = useState<Record<string, NormalizedSqlSummaryResult>>({});
   const [xrayOn, setXrayOn] = useState(true);
   const [theme, setTheme] = useState<QuarryTheme>(initialSettings.theme);
@@ -315,7 +171,6 @@ function App() {
   // has successfully loaded its new window. Keep that committed-but-unsynced
   // state outside the follow effect so turning follow off cannot discard it.
   const [pendingSourceSyncEpoch, bumpPendingSourceSyncEpoch] = useReducer((value: number) => value + 1, 0);
-  const [job, setJob] = useState<ActiveJobState | null>(null);
   const [closeDecision, setCloseDecision] = useState<CloseDecisionContext | null>(null);
   const [closeReview, setCloseReview] = useState<CloseScope | null>(null);
 
@@ -329,17 +184,6 @@ function App() {
   const closeFlowRef = useRef(false);
   const tabTransitionRef = useRef(false);
   const diffOpenRef = useRef(false);
-  const jobRef = useRef<ActiveJobState | null>(null);
-  const jobEndWaitersRef = useRef(new Map<string, Set<() => void>>());
-  const notificationRef = useRef(initialNotificationState);
-  const notificationSequenceRef = useRef(0);
-  const pendingJobOwnerRef = useRef<{ owner: NotificationOwner; timestamp: number } | null>(null);
-  const jobNotificationOwnersRef = useRef(new Map<string, NotificationOwner>());
-  const terminalOwnerByOperationRef = useRef(new Map<string, {
-    owner: NotificationOwner;
-    jobID: string;
-    status: string;
-  }>());
   const requestGateRef = useRef(new RequestGenerationGate());
   const resultsRequestRef = useRef<SearchResultsSession | null>(null);
   const activeSearchRef = useRef<ActiveInteractiveSearch | null>(null);
@@ -360,72 +204,29 @@ function App() {
   const closeReviewDialogRef = useRef<HTMLElement | null>(null);
   const nativeDropQueueRef = useRef<Promise<void>>(Promise.resolve());
   const workspacePreferencesRef = useRef(workspacePreferences);
-  const paletteReturnFocusRef = useRef<HTMLElement | null>(null);
-  const helpReturnFocusRef = useRef<HTMLElement | null>(null);
   activeIdRef.current = activeId;
   tabsRef.current = tabs;
   busyRef.current = busy;
   editModeRef.current = editMode;
   diffOpenRef.current = diffOpen;
-  jobRef.current = job;
   workspacePreferencesRef.current = workspacePreferences;
   searchConfigRef.current = { query, regex, caseSensitive, wholeWord };
-  notificationRef.current = notificationState;
-
-  const resolveModalInvoker = (): HTMLElement | null => {
-    const active = document.activeElement;
-    if (
-      active instanceof HTMLElement
-      && active !== document.body
-      && !active.closest('[role="dialog"][aria-modal="true"]')
-    ) {
-      return active;
-    }
-    // When one modal launches another, preserve the original workbench
-    // invoker instead of recording an element that is about to be detached.
-    if (paletteReturnFocusRef.current?.isConnected) return paletteReturnFocusRef.current;
-    if (helpReturnFocusRef.current?.isConnected) return helpReturnFocusRef.current;
-    return null;
-  };
-
-  const openCommandPalette = () => {
-    paletteReturnFocusRef.current = resolveModalInvoker();
-    setPaletteOpen(true);
-  };
-  const closeCommandPalette = () => setPaletteOpen(false);
-  const openHelp = () => {
-    helpReturnFocusRef.current = resolveModalInvoker();
-    setHelpOpen(true);
-  };
-  const closeHelp = () => setHelpOpen(false);
-
-  useEffect(() => {
-    if (paletteOpen) return;
-    const previous = paletteReturnFocusRef.current;
-    if (!previous) return;
-    paletteReturnFocusRef.current = null;
-    const restore = () => {
-      if (previous.isConnected && document.activeElement === document.body) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-    restore();
-    queueMicrotask(restore);
-  }, [paletteOpen]);
-
-  useEffect(() => {
-    if (helpOpen) return;
-    const previous = helpReturnFocusRef.current;
-    if (!previous) return;
-    helpReturnFocusRef.current = null;
-    const restore = () => {
-      if (previous.isConnected && document.activeElement === document.body) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-    restore();
-    queueMicrotask(restore);
-  }, [helpOpen]);
+  const notifications = useOperationNotifications({ activeIdRef, editorFileIdRef });
+  const {
+    notificationState,
+    applyNotificationAction,
+    beginOperation,
+    finishOperation,
+    publishOperation,
+    notifyInstant,
+    copyNotificationDetails,
+  } = notifications;
+  const { job, jobRef, cancelJob, cancelJobAndWait } = useBackendJobs({
+    notifications,
+    activeIdRef,
+    editorFileIdRef,
+    tabsRef,
+  });
 
   useLayoutEffect(() => {
     if (closeReview !== null && closeDecision === null) {
@@ -541,123 +342,6 @@ function App() {
     const current = statusRef.current;
     if (current?.fileId === fileId && editorFileIdRef.current === fileId) return current.positionByte;
     return tabPositionsRef.current[fileId] ?? fallback;
-  };
-
-  const applyNotificationAction = (action: NotificationAction): boolean => {
-    const previous = notificationRef.current;
-    const next = notificationReducer(previous, action);
-    if (next === previous) return false;
-    notificationRef.current = next;
-    dispatchNotification(action);
-    return true;
-  };
-
-  const beginOperation = (
-    operation: string,
-    options: { fileId?: string; path?: string; jobCandidate?: boolean } = {},
-  ): NotificationOwner => {
-    const sequence = ++notificationSequenceRef.current;
-    const owner: NotificationOwner = {
-      operationId: `ui-${sequence}`,
-      sequence,
-      operation,
-      ...(options.fileId ? { fileId: options.fileId } : {}),
-      ...(options.path ? { path: options.path } : {}),
-    };
-    applyNotificationAction({ type: "reserve", owner });
-    if (options.jobCandidate) pendingJobOwnerRef.current = { owner, timestamp: Date.now() };
-    else {
-      const pending = pendingJobOwnerRef.current;
-      if (pending && pending.owner.sequence < owner.sequence) pendingJobOwnerRef.current = null;
-    }
-    return owner;
-  };
-
-  const finishOperation = (owner: NotificationOwner) => {
-    if (pendingJobOwnerRef.current?.owner.operationId === owner.operationId) {
-      pendingJobOwnerRef.current = null;
-    }
-    terminalOwnerByOperationRef.current.delete(owner.operationId);
-  };
-
-  const publishOperation = (owner: NotificationOwner, input: NotificationInput): boolean => {
-    if (
-      owner.fileId
-      && (activeIdRef.current !== owner.fileId || editorFileIdRef.current !== owner.fileId)
-    ) return false;
-    const terminal = terminalOwnerByOperationRef.current.get(owner.operationId);
-    let publishOwner = owner;
-    let publishInput = input;
-    if (terminal) {
-      if (terminal.status === "cancelled" && input.severity === "error") return false;
-      if (terminal.status !== "completed" && input.severity === "success") return false;
-      publishOwner = terminal.owner;
-      const inputMessage = String(input.message ?? "").slice(0, 600);
-      const inputDetails = input.details == null ? "" : String(input.details).slice(0, 4_096);
-      const jobDetails = `Job ID: ${terminal.jobID}\nStatus: ${terminal.status}`;
-      publishInput = input.severity === "success"
-        ? {
-            ...input,
-            message: `${publishOwner.operation} completed — ${inputMessage}`,
-            details: [jobDetails, inputDetails].filter(Boolean).join("\n"),
-          }
-        : {
-            ...input,
-            message: `${publishOwner.operation} failed`,
-            details: [jobDetails, inputMessage, inputDetails].filter(Boolean).join("\n"),
-          };
-    }
-    const accepted = applyNotificationAction({ type: "publish", owner: publishOwner, input: publishInput });
-    const published = notificationRef.current.current;
-    if (accepted && published?.operationId === publishOwner.operationId && published.severity === "error") {
-      console.error("Quarry operation failed", {
-        operation: published.operation,
-        operationId: published.operationId,
-        sequence: published.sequence,
-        fileId: published.fileId ?? "",
-        message: published.message,
-        details: published.details ?? "",
-      });
-    }
-    return accepted;
-  };
-
-  const notifyInstant = (
-    operation: string,
-    input: NotificationInput,
-    options: { fileId?: string; path?: string } = {},
-  ): NotificationOwner => {
-    const owner = beginOperation(operation, options);
-    publishOperation(owner, input);
-    return owner;
-  };
-
-  useEffect(() => {
-    const current = notificationState.current;
-    if (current?.expiresAt == null) return;
-    const delay = Math.max(0, current.expiresAt - Date.now());
-    const timer = window.setTimeout(() => {
-      applyNotificationAction({
-        type: "expire",
-        operationId: current.operationId,
-        sequence: current.sequence,
-        now: Date.now(),
-      });
-    }, delay);
-    return () => window.clearTimeout(timer);
-    // The action helper is ref-backed; current identity owns this timer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [notificationState.current]);
-
-  const copyNotificationDetails = async () => {
-    const current = notificationRef.current.current;
-    if (!current) return;
-    try {
-      await navigator.clipboard.writeText(notificationDetailsText(current));
-    } catch (cause: unknown) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      console.error("Unable to copy bounded notification details", message.slice(0, 600));
-    }
   };
 
   const cancelSearchRequest = (requestId: string) => {
@@ -782,61 +466,6 @@ function App() {
     // token is for background follow work that began between two awaits.
     if (operationBusyGenerationRef.current === generation) setOperationBusy(false);
   };
-
-  const cancelJob = useCallback(async (jobID: string) => {
-    const current = jobRef.current;
-    if (!current || current.id !== jobID) return;
-    const belongsToActiveFile = !current.fileId
-      || (activeIdRef.current === current.fileId && editorFileIdRef.current === current.fileId);
-    let owner = jobNotificationOwnersRef.current.get(jobID);
-    if (!owner && belongsToActiveFile) {
-      const path = tabsRef.current.find((tab) => tab.fileId === current.fileId)?.meta.path;
-      owner = beginOperation(`Cancel ${current.title}`, { fileId: current.fileId, path });
-      jobNotificationOwnersRef.current.set(jobID, owner);
-    }
-    if (owner) {
-      publishOperation(owner, {
-        severity: "info",
-        message: `Cancellation requested for ${current.title}`,
-        details: `Job ID: ${jobID}`,
-      });
-    }
-    try {
-      await FileService.CancelJob(jobID);
-    } catch (e: any) {
-      // The backend rejects stale IDs and jobs that have already committed.
-      // Keep a delayed click from affecting any newer job now in the ref.
-      if (owner && jobRef.current?.id === jobID) {
-        publishOperation(owner, {
-          severity: "warning",
-          message: "The job could not be cancelled because it is already finishing",
-          details: `Job ID: ${jobID}\n${String(e?.message ?? e)}`,
-        });
-      }
-    }
-  }, []);
-
-  const waitForJobEnd = useCallback((jobID: string): Promise<void> => {
-    if (jobRef.current?.id !== jobID) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      const waiters = jobEndWaitersRef.current.get(jobID) ?? new Set<() => void>();
-      waiters.add(resolve);
-      jobEndWaitersRef.current.set(jobID, waiters);
-      // Events execute serially in the browser, but recheck after registration
-      // so a React state flush cannot leave a waiter behind for an ended job.
-      if (jobRef.current?.id !== jobID) {
-        waiters.delete(resolve);
-        if (waiters.size === 0) jobEndWaitersRef.current.delete(jobID);
-        resolve();
-      }
-    });
-  }, []);
-
-  const cancelJobAndWait = useCallback(async (jobID: string) => {
-    const ended = waitForJobEnd(jobID);
-    await cancelJob(jobID);
-    await ended;
-  }, [cancelJob, waitForJobEnd]);
 
   const updateTabEditState = (fileId: string, patch: Partial<TabEditState>) => {
     if (!fileId) return;
@@ -1272,94 +901,6 @@ function App() {
       void requestApplicationCloseRef.current();
     });
     return () => { try { off(); } catch { /* ignore */ } };
-  }, []);
-
-  // Authoritative backend job lifecycle (progress toast + ID-scoped terminal notification).
-  useEffect(() => {
-    const apply = (type: JobEventType, payload: Record<string, unknown>) => {
-      const current = jobRef.current;
-      const next = reduceJobEvent(current, type, payload);
-      if (next === current) return { accepted: false, current, next };
-      jobRef.current = next;
-      setJob(next);
-      return { accepted: true, current, next };
-    };
-    const offStart = Events.On("quarry:job-start", (e: any) => {
-      const payload = (e?.data ?? {}) as Record<string, unknown>;
-      const applied = apply("start", payload);
-      const next = applied.next;
-      if (!applied.accepted || !next || applied.current?.id === next.id) return;
-
-      const pending = pendingJobOwnerRef.current;
-      const pendingIsFresh = pending != null
-        && Date.now() - pending.timestamp <= 2_500
-        && (!pending.owner.fileId || pending.owner.fileId === next.fileId);
-      const path = tabsRef.current.find((tab) => tab.fileId === next.fileId)?.meta.path;
-      const belongsToActiveFile = !next.fileId
-        || (activeIdRef.current === next.fileId && editorFileIdRef.current === next.fileId);
-      const owner = pendingIsFresh
-        ? pending!.owner
-        : belongsToActiveFile
-          ? beginOperation(next.title, { fileId: next.fileId || undefined, path })
-          : null;
-      pendingJobOwnerRef.current = null;
-      jobNotificationOwnersRef.current.clear();
-      terminalOwnerByOperationRef.current.clear();
-      if (owner) {
-        jobNotificationOwnersRef.current.set(next.id, owner);
-        publishOperation(owner, {
-          severity: "info",
-          message: `${next.title} started`,
-          details: `Job ID: ${next.id}`,
-        });
-      }
-    });
-    const offProg = Events.On("quarry:job-progress", (e: any) => {
-      apply("progress", e?.data ?? {});
-    });
-    const offEnd = Events.On("quarry:job-end", (e: any) => {
-      const payload = (e?.data ?? {}) as Record<string, unknown>;
-      const jobID = typeof payload.id === "string" ? payload.id.trim() : "";
-      const before = jobRef.current;
-      const applied = apply("end", payload);
-      if (jobID && before?.id === jobID && applied.accepted && applied.next === null) {
-        const startedOwner = jobNotificationOwnersRef.current.get(jobID);
-        if (startedOwner) finishOperation(startedOwner);
-        const status = typeof payload.status === "string" ? payload.status : "failed";
-        const belongsToActiveFile = !before.fileId
-          || (activeIdRef.current === before.fileId && editorFileIdRef.current === before.fileId);
-        if (belongsToActiveFile) {
-          const severity = status === "completed" ? "success" : status === "cancelled" ? "info" : "error";
-          const terminal = status === "completed" ? "completed" : status === "cancelled" ? "cancelled" : "failed";
-          const note = typeof payload.note === "string" ? payload.note : before.note;
-          const terminalOwner = beginOperation(before.title, {
-            fileId: before.fileId || undefined,
-            path: tabsRef.current.find((tab) => tab.fileId === before.fileId)?.meta.path,
-          });
-          publishOperation(terminalOwner, {
-            severity,
-            message: `${before.title} ${terminal}`,
-            details: [`Job ID: ${jobID}`, `Status: ${status}`, note ? `Note: ${note}` : ""].filter(Boolean).join("\n"),
-          });
-          if (startedOwner) {
-            terminalOwnerByOperationRef.current.set(startedOwner.operationId, {
-              owner: terminalOwner,
-              jobID,
-              status,
-            });
-          }
-          finishOperation(terminalOwner);
-        }
-        jobNotificationOwnersRef.current.delete(jobID);
-      }
-      const waiters = jobEndWaitersRef.current.get(jobID);
-      const terminalOwnershipAccepted = before?.id !== jobID || (applied.accepted && applied.next === null);
-      if (waiters && terminalOwnershipAccepted) {
-        jobEndWaitersRef.current.delete(jobID);
-        for (const resolve of waiters) resolve();
-      }
-    });
-    return () => { try { offStart(); offProg(); offEnd(); } catch { /* ignore */ } };
   }, []);
 
   const pushRecent = (p: string) => {
@@ -2586,145 +2127,73 @@ function App() {
     });
   };
 
-  const toolsMenuItems = (): MenuItem[] => {
-    if (isCsv) {
-      return [
-        { label: "CSV → SQL converter…", onClick: () => setToolsOpen(true) },
-        { label: "CSV column tools…", onClick: () => setToolsOpen(true) },
-      ];
-    }
-    if (isSql) {
-      return [
-        { label: "Analyze & extract tables…", onClick: () => setToolsOpen(true) },
-        { label: "Find & replace…", onClick: () => setToolsOpen(true) },
-      ];
-    }
-    return [{ label: "No data tools for this file type", disabled: true }];
+  const menuState: WorkbenchMenuState = {
+    hasFiles,
+    hasEdits,
+    hasActiveTab: Boolean(activeTab),
+    activeTabEditable: Boolean(activeTab?.meta.editable),
+    activeSourceSyncPending,
+    recent,
+    workspacePreferences,
+    editMode,
+    diffOpen,
+    sidebarCollapsed,
+    xrayOn,
+    bookmarksOpen,
+    following,
+    showByteOffsets,
+    theme,
+    hexView,
+    gridView,
+    isCsv,
+    isSql,
+    toolsOpen,
   };
-
-  const menus: MenuDef[] = [
-    {
-      label: "File",
-      items: [
-        { label: "Open file…", shortcut: primaryShortcut("O"), onClick: () => void openViaDialog() },
-        { label: "Close tab", shortcut: primaryShortcut("W"), disabled: !activeTab, onClick: () => activeId && void closeTab(activeId) },
-        ...(recent.length > 0
-          ? [
-              { separator: true } as MenuItem,
-              { label: workspacePreferences.rememberPaths ? "Recent files" : "Recent files (this session)", disabled: true } as MenuItem,
-              ...recent.slice(0, 10).map((p) => ({
-                label: "  " + p.replace(/^.*[\\/]/, ""),
-                onClick: () => void openFilePath(p),
-              })),
-            ]
-          : []),
-        { separator: true },
-        { label: "Save copy…", disabled: !hasEdits, onClick: () => void saveCopy() },
-        { label: "Discard edits", disabled: !hasEdits, onClick: () => void discardEdits() },
-        { separator: true },
-        { label: "Remember workspace paths", checked: workspacePreferences.rememberPaths, onClick: toggleRememberWorkspacePaths },
-        {
-          label: "Restore remembered tabs on launch",
-          checked: workspacePreferences.restoreSession,
-          disabled: !workspacePreferences.rememberPaths,
-          onClick: toggleAutomaticSessionRestore,
-        },
-        { label: "Clear recent, session & bookmarks", onClick: clearRememberedWorkspaceData },
-      ],
-    },
-    {
-      label: "Edit",
-      items: [
-        { label: "Find…", shortcut: primaryShortcut("F"), disabled: !hasFiles, onClick: openSearch },
-        { label: "Go to line / offset…", shortcut: primaryShortcut("G"), disabled: !hasFiles, onClick: openGoto },
-        { separator: true },
-        { label: "Edit mode", checked: editMode, disabled: !activeTab?.meta.editable || activeSourceSyncPending, onClick: () => void toggleEdit() },
-        { label: "Diff panel", checked: diffOpen, disabled: !hasEdits, onClick: () => void toggleDiff() },
-      ],
-    },
-    {
-      label: "View",
-      items: [
-        { label: "Sidebar", shortcut: primaryShortcut("B"), checked: !sidebarCollapsed, onClick: () => setSidebarCollapsed((v) => !v) },
-        { label: "File map (X-ray)", checked: xrayOn, onClick: () => setXrayOn((v) => !v) },
-        { label: "Bookmarks", disabled: !hasFiles, checked: bookmarksOpen, onClick: () => setBookmarksOpen((v) => !v) },
-        { label: "Add bookmark here", disabled: !activeTab, onClick: addBookmark },
-        { label: "Follow tail (live)", disabled: !following && (!hasFiles || hasEdits), checked: following, onClick: toggleFollowing },
-        { label: "Command palette…", shortcut: primaryShortcut("P"), onClick: openCommandPalette },
-        { label: "Byte offsets in gutter", checked: showByteOffsets, onClick: () => setShowByteOffsets((v) => !v) },
-        { label: "Light theme", checked: theme === "light", onClick: toggleTheme },
-        { separator: true },
-        { label: "Plain text", checked: !hexView && !gridView, disabled: !hasFiles, onClick: showText },
-        { label: "Hex view", checked: hexView, disabled: !hasFiles || editMode, onClick: () => { setGridView(false); setHexView((v) => !v); } },
-        { label: "Grid view", checked: gridView, disabled: !isCsv || editMode, onClick: () => { setHexView(false); setGridView((v) => !v); } },
-        { separator: true },
-        { label: "Data tools panel", checked: toolsOpen, disabled: !(isCsv || isSql), onClick: toggleToolsPanel },
-      ],
-    },
-    { label: "Tools", items: toolsMenuItems() },
-    {
-      label: "Help",
-      items: [
-        { label: "Help & shortcuts…", shortcut: "F1", onClick: openHelp },
-        { separator: true },
-        { label: "About Quarry", onClick: () => void showAbout() },
-      ],
-    },
-  ];
-
-  const commands: Command[] = [
-    { id: "open", group: "File", label: "Open file…", hint: primaryShortcut("O"), run: () => void openViaDialog() },
-    { id: "close", group: "File", label: "Close tab", hint: primaryShortcut("W"), enabled: Boolean(activeTab), disabledReason: "No file is open", run: () => activeId && void closeTab(activeId) },
-    { id: "savecopy", group: "File", label: "Save copy…", enabled: hasEdits, disabledReason: "No edits to save", run: () => void saveCopy() },
-    { id: "discard", group: "File", label: "Discard edits", enabled: hasEdits, disabledReason: "No edits to discard", run: () => void discardEdits() },
-    { id: "find", group: "Edit", label: "Find…", hint: primaryShortcut("F"), enabled: hasFiles, disabledReason: "No file is open", run: openSearch },
-    { id: "goto", group: "Edit", label: "Go to line / offset…", hint: primaryShortcut("G"), enabled: hasFiles, disabledReason: "No file is open", run: openGoto },
-    { id: "edit", group: "Edit", label: editMode ? "Turn editing off" : "Turn editing on", enabled: editMode || (Boolean(activeTab?.meta.editable) && !activeSourceSyncPending), disabledReason: activeSourceSyncPending ? "The refreshed file view is still synchronizing" : "This file cannot be edited safely", run: () => void toggleEdit() },
-    { id: "sidebar", group: "View", label: "Toggle sidebar", hint: primaryShortcut("B"), run: () => setSidebarCollapsed((v) => !v) },
-    { id: "theme", group: "View", label: theme === "light" ? "Switch to dark theme" : "Switch to light theme", run: toggleTheme },
-    { id: "byteoffsets", group: "View", label: showByteOffsets ? "Hide byte offsets in gutter" : "Show byte offsets in gutter", run: () => setShowByteOffsets((v) => !v) },
-    { id: "bookmark", group: "View", label: "Add bookmark here", enabled: Boolean(activeTab), disabledReason: "No file is open", run: addBookmark },
-    { id: "bookmarks", group: "View", label: "Toggle bookmarks panel", enabled: hasFiles, disabledReason: "No file is open", run: () => setBookmarksOpen((v) => !v) },
-    { id: "follow", group: "View", label: following ? "Stop following tail" : "Follow tail (live)", enabled: following || (hasFiles && !hasEdits), disabledReason: hasEdits ? "Save or discard edits first" : "No file is open", run: toggleFollowing },
-    { id: "text", group: "View", label: "Plain text view", enabled: hasFiles, disabledReason: "No file is open", run: showText },
-    { id: "hex", group: "View", label: "Toggle hex view", enabled: hasFiles && !editMode, disabledReason: editMode ? "Turn editing off before changing the primary view" : "No file is open", run: () => { setGridView(false); setHexView((v) => !v); } },
-    { id: "grid", group: "View", label: "Toggle grid view", enabled: isCsv && !editMode, disabledReason: editMode ? "Turn editing off before changing the primary view" : "Grid view requires a CSV or TSV file", run: () => { setHexView(false); setGridView((v) => !v); } },
-    { id: "tools", group: "Tools", label: (isCsv || isSql) ? "Toggle data tools panel" : "Data tools (CSV/SQL only)", enabled: isCsv || isSql, disabledReason: "Data tools require a CSV, TSV, or SQL file", run: toggleToolsPanel },
-    { id: "help", group: "Help", label: "Help & shortcuts", hint: "F1", run: openHelp },
-  ];
+  const menuActions: WorkbenchMenuActions = {
+    openViaDialog: () => void openViaDialog(),
+    closeActiveTab: () => activeId && void closeTab(activeId),
+    openRecent: (p) => void openFilePath(p),
+    saveCopy: () => void saveCopy(),
+    discardEdits: () => void discardEdits(),
+    toggleRememberWorkspacePaths,
+    toggleAutomaticSessionRestore,
+    clearRememberedWorkspaceData,
+    openSearch,
+    openGoto,
+    toggleEdit: () => void toggleEdit(),
+    toggleDiff: () => void toggleDiff(),
+    toggleSidebar: () => setSidebarCollapsed((v) => !v),
+    toggleXray: () => setXrayOn((v) => !v),
+    toggleBookmarks: () => setBookmarksOpen((v) => !v),
+    addBookmark,
+    toggleFollowing,
+    openCommandPalette,
+    toggleByteOffsets: () => setShowByteOffsets((v) => !v),
+    toggleTheme,
+    showText,
+    toggleHexView: () => { setGridView(false); setHexView((v) => !v); },
+    toggleGridView: () => { setHexView(false); setGridView((v) => !v); },
+    toggleToolsPanel,
+    openToolsPanel: () => setToolsOpen(true),
+    openHelp,
+    showAbout: () => void showAbout(),
+  };
+  const menus: MenuDef[] = buildWorkbenchMenus(menuState, menuActions);
+  const commands: Command[] = buildWorkbenchCommands(menuState, menuActions);
 
   // File X-ray regions + table-jump commands, from cached analysis of the active file.
   const analysis = activeId ? analyses[activeId] : null;
   const activeSourceRefreshEpoch = activeTab
     ? sourceRefreshEpochs[activeTab.fileId] ?? 0
     : 0;
-  const xrayRegions: XRayRegion[] = [];
-  if (analysis && activeTab) {
-    const sorted = analysis.tables
-      .map((t) => ({ off: t.createOffset >= 0 ? t.createOffset : t.insertOffset, name: t.name, bytes: t.bytes }))
-      .filter((t) => t.off >= 0)
-      .sort((x, y) => x.off - y.off);
-    const visibleRegions = sorted.length <= MAX_XRAY_REGIONS
-      ? sorted
-      : Array.from({ length: MAX_XRAY_REGIONS }, (_, index) => sorted[Math.floor((index * sorted.length) / MAX_XRAY_REGIONS)]);
-    for (let i = 0; i < visibleRegions.length; i++) {
-      const t = visibleRegions[i];
-      const end = t.bytes > 0 ? t.off + t.bytes : visibleRegions[i + 1]?.off ?? activeTab.meta.size;
-      xrayRegions.push({ start: t.off, end, name: t.name });
-    }
-  }
+  const xrayRegions: XRayRegion[] = analysis && activeTab
+    ? xrayRegionsFromAnalysis(analysis, activeTab.meta.size)
+    : [];
   const seekFileId = activeTab?.fileId ?? null;
   const seekTo = (byte: number) => {
     if (seekFileId) void seekActiveFile(seekFileId, byte);
   };
-  if (analysis) {
-    for (const t of boundedPaletteTables(analysis.tables)) {
-      const off = t.createOffset >= 0 ? t.createOffset : t.insertOffset;
-      if (off >= 0) {
-        commands.push({ id: "tbl:" + t.name, group: "Table", label: "Jump to " + t.name, hint: fmtBytes(t.bytes), run: () => seekTo(off) });
-      }
-    }
-  }
+  if (analysis) commands.push(...tableJumpCommands(analysis, seekTo));
 
   const modalOpen = paletteOpen || helpOpen || closeReview !== null || closeDecision !== null;
   const notification = notificationState.current;
@@ -2732,101 +2201,32 @@ function App() {
   return (
     <div className="q-app" data-file-drop-target>
       <div className="q-workbench" {...modalBackgroundAttributes(modalOpen)}>
-      <header className="q-top">
-        <div className="q-brand">
-          <img className="q-brand-mark" src="/logos/symbol.png" alt="Quarry" />
-          <span className="q-brand-name">Quarry</span>
-        </div>
-        <MenuBar menus={menus} />
-        <div className="q-spacer" />
-        {hasFiles && (
-          <>
-            <button className="q-btn" title={`Find (${primaryShortcut("F")})`} onClick={openSearch}>Find</button>
-            {activeTab?.meta.editable && (
-              <button
-                className={"q-btn" + (editMode ? " q-btn-on" : "")}
-                aria-label="Edit mode"
-                aria-pressed={editMode}
-                title="Toggle editing"
-                disabled={activeSourceSyncPending}
-                onClick={() => void toggleEdit()}
-              >
-                {editMode ? "Editing" : "Edit"}
-              </button>
-            )}
-            {hasEdits && (
-              <>
-                <button
-                  className={"q-btn" + (diffOpen ? " q-btn-on" : "")}
-                  aria-label="Staged-edit diff panel"
-                  aria-pressed={diffOpen}
-                  onClick={() => void toggleDiff()}
-                >
-                  Diff ({editCount})
-                </button>
-                <button className="q-btn q-btn-primary" disabled={busy} title="Stream a full edited copy to a new file" onClick={() => void saveCopy()}>
-                  Save copy…
-                </button>
-              </>
-            )}
-          </>
-        )}
-        <button className="q-btn q-btn-primary" onClick={() => void openViaDialog()} disabled={busy}>
-          {busy ? "Working…" : "Open file"}
-        </button>
-      </header>
+      <TopBar
+        menus={menus}
+        hasFiles={hasFiles}
+        activeTabEditable={Boolean(activeTab?.meta.editable)}
+        editMode={editMode}
+        activeSourceSyncPending={activeSourceSyncPending}
+        hasEdits={hasEdits}
+        diffOpen={diffOpen}
+        editCount={editCount}
+        busy={busy}
+        onFind={openSearch}
+        onToggleEdit={() => void toggleEdit()}
+        onToggleDiff={() => void toggleDiff()}
+        onSaveCopy={() => void saveCopy()}
+        onOpenFile={() => void openViaDialog()}
+      />
 
       {notification && (
-        <section
-          className={`q-notification q-notification-${notification.severity}`}
-          role={notification.severity === "error" || notification.severity === "warning" ? "alert" : "status"}
-          aria-live={notification.severity === "error" || notification.severity === "warning" ? "assertive" : "polite"}
-          aria-atomic="true"
-          aria-label={`${notification.operation} ${notification.severity} notification`}
-        >
-          <div className="q-notification-body">
-            <div className="q-notification-context">
-              <strong>{notification.operation}</strong>
-              {notification.path && <span title={notification.path}>{notification.path}</span>}
-            </div>
-            <div className="q-notification-message">{notification.message}</div>
-            {notification.details && (
-              <details className="q-notification-details">
-                <summary>Details</summary>
-                <pre>{notification.details}</pre>
-              </details>
-            )}
-          </div>
-          <div className="q-notification-actions">
-            <button type="button" className="q-btn" onClick={() => void copyNotificationDetails()}>
-              Copy details
-            </button>
-            {notification.dismissible && (
-              <button
-                type="button"
-                className="q-btn"
-                onClick={() => applyNotificationAction({
-                  type: "dismiss",
-                  operationId: notification.operationId,
-                  sequence: notification.sequence,
-                })}
-              >
-                Dismiss
-              </button>
-            )}
-          </div>
-        </section>
+        <NotificationBanner
+          notification={notification}
+          onCopyDetails={() => void copyNotificationDetails()}
+          onAction={applyNotificationAction}
+        />
       )}
 
-      {job && (
-        <div className="q-job" role="status" aria-live="polite">
-          <span className="q-job-spin" />
-          <span className="q-job-title">{job.title}…</span>
-          <span className="q-job-count">{jobProgressLabel(job)}{job.note ? ` · ${job.note}` : ""}</span>
-          <span className="q-spacer" />
-          <button className="q-btn" onClick={() => void cancelJob(job.id)}>Cancel</button>
-        </div>
-      )}
+      {job && <JobBar job={job} onCancel={(jobId) => void cancelJob(jobId)} />}
 
       <div className="q-body">
         {hasFiles && (
@@ -2904,136 +2304,71 @@ function App() {
         )}
 
         {searchOpen && hasFiles && (
-          <div className="q-find" role="search" aria-label="Find in current file">
-            <input
-              className="q-find-input"
-              autoFocus
-              placeholder="Find…"
-              aria-label="Find text"
-              value={query}
-              maxLength={regex ? SEARCH_REGEX_INPUT_MAX_BYTES : SEARCH_PLAIN_INPUT_MAX_BYTES}
-              spellCheck={false}
-              onChange={(e) => updateSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") { e.preventDefault(); void runFind(e.shiftKey ? "prev" : "next"); }
-                else if (e.key === "Escape") closeSearch();
-              }}
-            />
-            <button type="button" className={"q-toggle" + (caseSensitive ? " on" : "")} aria-label="Match case" aria-pressed={caseSensitive} title="Match case (case-insensitive plain search supports ASCII terms only)" onClick={() => { invalidateSearch(); setCaseSensitive((v) => !v); }}>Aa</button>
-            <button type="button" className={"q-toggle" + (wholeWord ? " on" : "")} aria-label="Match whole words" aria-pressed={wholeWord} title="Whole word (UTF-8 plain text only)" onClick={() => { invalidateSearch(); setWholeWord((v) => !v); }}>W</button>
-            <button type="button" className={"q-toggle" + (regex ? " on" : "")} aria-label="Use regular expression" aria-pressed={regex} title="Regular expression" onClick={toggleSearchRegex}>.*</button>
-            <button type="button" className="q-icon" aria-label="Find previous match" title="Previous (Shift+Enter)" disabled={searching} onClick={() => void runFind("prev")}>↑</button>
-            <button type="button" className="q-icon" aria-label="Find next match" title="Next (Enter)" disabled={searching} onClick={() => void runFind("next")}>↓</button>
-            <button type="button" className="q-icon" aria-label="List up to 1,000 matches" title="List up to 1,000 matches" disabled={searching} onClick={() => void runSearchAll()}>≡</button>
-            {activeSearchRequestId && (
-              <button type="button" className="q-icon" aria-label="Cancel active search" title="Cancel search" onClick={() => cancelActiveSearch(activeSearchRequestId)}>Stop</button>
-            )}
-            <button type="button" className="q-icon" aria-label="Extract all regular-expression matches to a new file" title={regex ? "Extract all regex matches → file" : "Turn on regular-expression search to extract matches"} disabled={busy || searching || !regex || !query.trim()} onClick={() => void harvest()}>⤓</button>
-            <span className="q-find-info" role="status" aria-live="polite">{searchInfo}</span>
-            <button type="button" className="q-icon" aria-label="Close find" title="Close (Esc)" onClick={closeSearch}>×</button>
-          </div>
+          <FindBar
+            query={query}
+            regex={regex}
+            caseSensitive={caseSensitive}
+            wholeWord={wholeWord}
+            searching={searching}
+            busy={busy}
+            activeSearchRequestId={activeSearchRequestId}
+            searchInfo={searchInfo}
+            onQueryChange={updateSearchQuery}
+            onFind={(direction) => void runFind(direction)}
+            onToggleCaseSensitive={() => { invalidateSearch(); setCaseSensitive((v) => !v); }}
+            onToggleWholeWord={() => { invalidateSearch(); setWholeWord((v) => !v); }}
+            onToggleRegex={toggleSearchRegex}
+            onSearchAll={() => void runSearchAll()}
+            onCancelSearch={cancelActiveSearch}
+            onHarvest={() => void harvest()}
+            onClose={closeSearch}
+          />
         )}
 
         {searchOpen && results && hasFiles && (
-          <section className="q-results" role="region" aria-labelledby="q-search-results-title">
-            <div className="q-results-head">
-              <span id="q-search-results-title">{resultsInfo || "Search results"}</span>
-              <span className="q-spacer" />
-              <button type="button" className="q-icon" aria-label="Close search results" title="Close search results" onClick={invalidateSearch}>×</button>
-            </div>
-            <div className="q-results-body" role="list" aria-label="Search matches" data-action-list>
-              {results.length === 0 && <div className="q-results-empty" role="listitem">{resultsInfo || "No matches"}</div>}
-              {results.map((r, i) => (
-                <div key={`${r.offset}:${i}`} role="listitem">
-                  <button
-                    type="button"
-                    className="q-result q-result-button"
-                    data-list-action="true"
-                    aria-label={`Go to match on line ${r.line}, byte ${r.offset}: ${snippet(r.preview)}`}
-                    title={`Byte offset 0x${r.offset.toString(16)}`}
-                    onKeyDown={navigateActionList}
-                    onClick={() => void showListedMatch(r)}
-                  >
-                    <span className="q-result-line">{r.line}</span>
-                    <span className="q-result-text">{r.preview}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
+          <SearchResults
+            results={results}
+            resultsInfo={resultsInfo}
+            onShowMatch={(match) => void showListedMatch(match)}
+            onClose={invalidateSearch}
+          />
         )}
 
         {bookmarksOpen && activeTab && (
-          <section className="q-results q-bookmarks" role="region" aria-labelledby="q-bookmarks-title">
-            <div className="q-results-head">
-              <span id="q-bookmarks-title">Bookmarks · {(bookmarks[activeTab.meta.path] ?? []).length}</span>
-              <span className="q-spacer" />
-              <button type="button" className="q-icon" aria-label="Add bookmark at current position" title="Add current position" onClick={addBookmark}>＋</button>
-              <button type="button" className="q-icon" aria-label="Close bookmarks" title="Close bookmarks" onClick={() => setBookmarksOpen(false)}>×</button>
-            </div>
-            <div className="q-results-body" role="list" aria-label="Bookmarks in current file" data-action-list>
-              {(bookmarks[activeTab.meta.path] ?? []).length === 0 && (
-                <div className="q-results-empty" role="listitem">No bookmarks. Use ＋ or “Add bookmark here”.</div>
-              )}
-              {(bookmarks[activeTab.meta.path] ?? []).map((b, i) => (
-                <div key={`${b.offset}:${i}`} className="q-result" role="listitem" title={`0x${b.offset.toString(16)}`}>
-                  <button
-                    type="button"
-                    className="q-result-text q-bookmark-seek"
-                    data-list-action="true"
-                    aria-label={`Go to bookmark ${b.label}, byte ${b.offset}`}
-                    onKeyDown={navigateActionList}
-                    onClick={() => void seekActiveFile(activeTab.fileId, b.offset)}
-                  >
-                    {b.label} · 0x{b.offset.toString(16)}
-                  </button>
-                  <button type="button" className="q-icon" aria-label={`Remove bookmark ${b.label}`} title="Remove bookmark" onClick={() => removeBookmark(activeTab.meta.path, b.offset)}>×</button>
-                </div>
-              ))}
-            </div>
-          </section>
+          <BookmarksPanel
+            bookmarks={bookmarks[activeTab.meta.path] ?? []}
+            onAdd={addBookmark}
+            onClose={() => setBookmarksOpen(false)}
+            onSeek={(offset) => void seekActiveFile(activeTab.fileId, offset)}
+            onRemove={(offset) => removeBookmark(activeTab.meta.path, offset)}
+          />
         )}
 
         {gotoOpen && hasFiles && (
-          <div className="q-find q-goto" role="region" aria-label="Go to file position">
-            <input
-              className="q-find-input"
-              autoFocus
-              placeholder="Go to line, 0xHEX byte offset, or NN%"
-              aria-label="Line, byte offset, or percentage"
-              value={gotoValue}
-              maxLength={GOTO_POSITION_INPUT_MAX_CODE_UNITS}
-              spellCheck={false}
-              onChange={(e) => {
-                requestGateRef.current.invalidateChannel("goto");
-                if (e.target.value.length > GOTO_POSITION_INPUT_MAX_CODE_UNITS) {
-                  setSearchInfo(`Position input is limited to ${GOTO_POSITION_INPUT_MAX_CODE_UNITS} characters`);
-                  return;
-                }
-                setGotoValue(e.target.value);
-                setSearchInfo("");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") { e.preventDefault(); void doGoto(); }
-                else if (e.key === "Escape") { requestGateRef.current.invalidateChannel("goto"); setGotoOpen(false); }
-              }}
-            />
-            <button type="button" className="q-icon" aria-label="Go to position" onClick={() => void doGoto()}>Go</button>
-            <span className="q-find-info" role="status" aria-live="polite">{searchInfo}</span>
-            <button type="button" className="q-icon" aria-label="Close go to" onClick={() => { requestGateRef.current.invalidateChannel("goto"); setGotoOpen(false); }}>×</button>
-          </div>
+          <GotoBar
+            value={gotoValue}
+            info={searchInfo}
+            onValueInput={(value) => {
+              requestGateRef.current.invalidateChannel("goto");
+              if (value.length > GOTO_POSITION_INPUT_MAX_CODE_UNITS) {
+                setSearchInfo(`Position input is limited to ${GOTO_POSITION_INPUT_MAX_CODE_UNITS} characters`);
+                return;
+              }
+              setGotoValue(value);
+              setSearchInfo("");
+            }}
+            onGo={() => void doGoto()}
+            onClose={() => { requestGateRef.current.invalidateChannel("goto"); setGotoOpen(false); }}
+          />
         )}
 
         {diffOpen && hasFiles && (
-          <div className={"q-diff" + (diffMode === "side" ? " q-diff-wide" : "")}>
-            <div className="q-diff-head">
-              <span>Staged edits ({stagedEdits.length})</span>
-              <span className="q-spacer" />
-              <button type="button" className={"q-toggle" + (diffMode === "list" ? " on" : "")} aria-label="Show staged edits as a list" aria-pressed={diffMode === "list"} onClick={() => setDiffMode("list")}>List</button>
-              <button type="button" className={"q-toggle" + (diffMode === "side" ? " on" : "")} aria-label="Show staged edits side by side" aria-pressed={diffMode === "side"} onClick={() => setDiffMode("side")}>Side</button>
-              <button type="button" className="q-icon" aria-label="Close staged-edit diff" onClick={closeDiff}>×</button>
-            </div>
-            {diffMode === "side" ? (
+          <StagedEditsPanel
+            mode={diffMode}
+            stagedEdits={stagedEdits}
+            onModeChange={setDiffMode}
+            onClose={closeDiff}
+            renderSideView={() => (
               <PanelErrorBoundary
                 panelName="Side-by-side diff"
                 resetKey={`${activeId ?? ""}:${activeSourceRefreshEpoch}:${status?.startByte ?? 0}`}
@@ -3051,22 +2386,8 @@ function App() {
                   />
                 </Suspense>
               </PanelErrorBoundary>
-            ) : (
-              <div className="q-diff-body">
-                {stagedEdits.length === 0 ? (
-                  <div className="q-diff-empty">No staged edits yet. Turn on Edit and change the text.</div>
-                ) : (
-                  stagedEdits.map((e, i) => (
-                    <div className="q-diff-item" key={i}>
-                      <div className="q-diff-loc">line ~{e.line} · 0x{e.start.toString(16)}</div>
-                      <div className="q-diff-old">- {snippet(e.old)}</div>
-                      <div className="q-diff-new">+ {snippet(e.new)}</div>
-                    </div>
-                  ))
-                )}
-              </div>
             )}
-          </div>
+          />
         )}
 
         {toolsOpen && activeTab && (isCsv || isSql) && (
@@ -3102,69 +2423,35 @@ function App() {
         )}
 
         {!hasFiles && (
-          <div className="q-empty">
-            <img className="q-empty-logo" src="/logos/symbol.png" alt="" />
-            <h1 className="q-empty-title">Quarry</h1>
-            <p className="q-empty-tag">Open and edit very large files — SQL dumps, CSVs, logs.</p>
-            <button className="q-btn q-btn-primary q-empty-open" onClick={() => void openViaDialog()} disabled={busy}>
-              Open file…
-            </button>
-            <div className="q-empty-path">
-              <input
-                className="q-path"
-                placeholder="…or paste a path, e.g. E:\dumps\big.sql"
-                value={path}
-                maxLength={SOURCE_PATH_INPUT_MAX_CODE_UNITS}
-                aria-describedby={pathInputInfo ? "q-path-input-info" : undefined}
-                spellCheck={false}
-                onChange={(e) => {
-                  if (e.target.value.length > SOURCE_PATH_INPUT_MAX_CODE_UNITS) {
-                    setPathInputInfo(`Source paths are limited to ${SOURCE_PATH_INPUT_MAX_CODE_UNITS} characters.`);
-                    return;
-                  }
-                  setPath(e.target.value);
-                  setPathInputInfo("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void openPath();
-                }}
-              />
-              <button className="q-btn" onClick={() => void openPath()} disabled={busy || !hasSourcePathInput(path)}>
-                Open
-              </button>
-            </div>
-            {pathInputInfo && <p id="q-path-input-info" className="q-empty-hint" role="status">{pathInputInfo}</p>}
-            <p className="q-empty-hint">The editor streams bounded windows as you scroll.</p>
-          </div>
+          <EmptyWorkspace
+            path={path}
+            pathInputInfo={pathInputInfo}
+            busy={busy}
+            onOpenDialog={() => void openViaDialog()}
+            onPathInput={(value) => {
+              if (value.length > SOURCE_PATH_INPUT_MAX_CODE_UNITS) {
+                setPathInputInfo(`Source paths are limited to ${SOURCE_PATH_INPUT_MAX_CODE_UNITS} characters.`);
+                return;
+              }
+              setPath(value);
+              setPathInputInfo("");
+            }}
+            onOpenPath={() => void openPath()}
+          />
         )}
         </div>
       </div>
 
-      <footer className="q-status">
-        {status && activeTab ? (
-          <>
-            <span className="q-file" title={activeTab.meta.path}>{activeTab.meta.path}</span>
-            <span className="q-sep" />
-            <span>{fmtBytes(activeTab.meta.size)}</span>
-            <span>{activeTab.meta.encoding || "?"}</span>
-            <span>{activeTab.meta.detected || "plain"}</span>
-            <span className="q-spacer" />
-            {following && <span className="q-edit-flag" title="Following file tail">● live</span>}
-            {editMode && <span className="q-edit-flag">{dirty ? "● editing" : "editing"}</span>}
-            {hasEdits && (
-              <span className="q-edit-flag">
-                {editCount} staged · save copy{staging && staging.netDelta !== 0 ? " · len±" + staging.netDelta : ""}
-              </span>
-            )}
-            <span>0x{status.startByte.toString(16)}–0x{status.endByte.toString(16)}</span>
-            <span>lines {status.firstLine}–{status.lastLine}{status.approx ? " ~" : ""}</span>
-            {status.atBof && <span className="q-edge">BOF</span>}
-            {status.atEof && <span className="q-edge">EOF</span>}
-          </>
-        ) : (
-          <span className="q-muted">Ready</span>
-        )}
-      </footer>
+      <StatusBar
+        status={status}
+        meta={activeTab?.meta ?? null}
+        following={following}
+        editMode={editMode}
+        dirty={dirty}
+        hasEdits={hasEdits}
+        editCount={editCount}
+        staging={staging}
+      />
       </div>
 
       {paletteOpen && (
@@ -3194,21 +2481,7 @@ function App() {
         </PanelErrorBoundary>
       )}
       {closeReview && !closeDecision && (
-        <div className="q-close-backdrop" role="presentation">
-          <section
-            ref={closeReviewDialogRef}
-            className="q-close-dialog q-close-progress"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="q-close-review-title"
-            aria-describedby="q-close-review-description"
-            aria-live="polite"
-            tabIndex={-1}
-          >
-            <h2 id="q-close-review-title">{closeReview === "application" ? "Checking open files before exit" : "Checking tab before close"}</h2>
-            <p id="q-close-review-description">Quarry is verifying pending editor and staging state. The close remains blocked until this check completes.</p>
-          </section>
-        </div>
+        <CloseReviewDialog scope={closeReview} dialogRef={closeReviewDialogRef} />
       )}
       {closeDecision && <UnsavedChangesDialog context={closeDecision} onChoose={chooseCloseDecision} />}
     </div>

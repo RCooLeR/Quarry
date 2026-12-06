@@ -77,7 +77,8 @@ vi.mock("../../src/features/help/Help", async (importOriginal) => {
   };
 });
 
-import App, { LoadingHelpDialog } from "../../src/App";
+import App from "../../src/App";
+import { LoadingHelpDialog } from "../../src/features/help/LoadingHelpDialog";
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 8; i++) await Promise.resolve();
