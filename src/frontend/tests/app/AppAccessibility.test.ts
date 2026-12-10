@@ -78,25 +78,21 @@ vi.mock("../../src/features/help/Help", async (importOriginal) => {
 });
 
 import App from "../../src/App";
-import { LoadingHelpDialog } from "../../src/features/help/LoadingHelpDialog";
+import { LoadingHelpDialog, loadHelp } from "../../src/features/help";
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 }
 
-async function waitForElement<T extends Element>(
+async function waitForHelpElement<T extends Element>(
   container: ParentNode,
   selector: string,
-  attempts = 20,
 ): Promise<T | null> {
-  for (let i = 0; i < attempts; i++) {
-    const element = container.querySelector<T>(selector);
-    if (element) return element;
-    await act(async () => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      await settle();
-    });
-  }
+  await act(async () => {
+    // Lazy panel imports can outlast any fixed number of event-loop turns on CI.
+    await loadHelp();
+    await settle();
+  });
   return container.querySelector<T>(selector);
 }
 
@@ -262,12 +258,23 @@ describe("App modal accessibility integration", () => {
       });
 
       const workbench = host.querySelector<HTMLElement>(".q-workbench");
-      const dialog = await waitForElement<HTMLElement>(host, '[role="dialog"][aria-label="Help display failure"]');
+      const dialog = await waitForHelpElement<HTMLElement>(host, '[role="dialog"][aria-label="Help display failure"]');
       expect(dialog, host.innerHTML).not.toBeNull();
       expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
       expect(dialog?.textContent).toContain("help chunk render failed");
       expect(workbench?.getAttribute("aria-hidden")).toBe("true");
       expect(workbench?.hasAttribute("inert")).toBe(true);
+      expect(document.activeElement).toBe(dialog);
+
+      const actions = dialog!.querySelectorAll<HTMLButtonElement>("button");
+      expect(actions).toHaveLength(2);
+      for (const [shiftKey, target] of [[false, actions[0]], [true, actions[1]]] as const) {
+        const tab = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+        act(() => dialog!.dispatchEvent(tab));
+        expect(tab.defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(target);
+      }
+      act(() => invoker?.focus());
       expect(document.activeElement).toBe(dialog);
 
       await act(async () => {
@@ -321,7 +328,7 @@ describe("App modal accessibility integration", () => {
 
     const helpTrigger = menuTrigger("Help");
     await openMenuItem(helpTrigger, "Help & shortcuts");
-    const helpTab = await waitForElement<HTMLButtonElement>(host, "#q-help-tab-overview");
+    const helpTab = await waitForHelpElement<HTMLButtonElement>(host, "#q-help-tab-overview");
     expect(helpTab).not.toBeNull();
     expect(document.activeElement).toBe(helpTab);
 

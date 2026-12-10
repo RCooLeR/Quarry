@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-- **Go** 1.27.4 or newer. CI and release-candidate validation use exactly
-  1.27.4 from `src/go.mod`.
+- **Go** 1.27.5 or newer. CI and release-candidate validation use exactly
+  1.27.5 from `src/go.mod`.
 - **Node.js** `^22.23.4`, `^24.22.3`, or `>=26.12.1` with **npm** `12.2.3` (the
   frontend install is locked to npm and `src/frontend/package-lock.json`). The canonical CI
   runtime is Node 24.22.3, also recorded in `.node-version`.

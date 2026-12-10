@@ -33,7 +33,7 @@ repository-root paths. Direct Go, npm, and Wails commands use `src/` (or
 `src/frontend/` for npm); the root Taskfile forwards its tasks with the correct
 working directory. Generated executables always go to the root `bin/`.
 
-Module: `github.com/quarry/quarry-wails3` (Go 1.27.4). Stack: Wails v3
+Module: `github.com/quarry/quarry-wails3` (Go 1.27.5). Stack: Wails v3
 `v3.1.0` with its matching published frontend runtime
 `3.1.0`, React + TypeScript + Vite, and CodeMirror 6. The frontend
 package is `quarry-frontend`.
@@ -65,7 +65,7 @@ production-tag Go tests, frontend tests/type-check/bundle budgets, vet,
 staticcheck `v0.8.2`, govulncheck `v1.10.0`, npm audit, actionlint `v1.7.12`, and
 GoReleaser `v2.20.3` containment. The second command is separate because the
 race suite is materially slower. Scanner versions are pinned in `src/Taskfile.yml`;
-CI additionally fixes Go 1.27.4, Node 24.22.3, npm 12.2.3, Wails CLI
+CI additionally fixes Go 1.27.5, Node 24.22.3, npm 12.2.3, Wails CLI
 `v3.1.0`, runner generations, and every GitHub Action to a full
 commit SHA.
 

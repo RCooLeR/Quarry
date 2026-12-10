@@ -1024,7 +1024,7 @@ func TestPinnedReleaseToolchainIsConsistent(t *testing.T) {
 	}
 	text := combined.String()
 	for _, required := range []string{
-		"go 1.27.4",
+		"go 1.27.5",
 		"GOTOOLCHAIN: local",
 		"node-version: 24.22.3",
 		"npm --version)\" = \"12.2.3",
@@ -1060,7 +1060,7 @@ func TestDependencyUpdatePolicyAndCrossImagePin(t *testing.T) {
 	if !from.Match(dockerfile) {
 		t.Fatal("cross-build container base must use a content digest, not a mutable tag alone")
 	}
-	const crossBase = "FROM golang:1.27.4-trixie@sha256:f18c3d73a184fb0582828510722e723b63a93f7188d11dd223d9be6f6880e65d"
+	const crossBase = "FROM golang:1.27.5-trixie@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001"
 	if !bytes.Contains(dockerfile, []byte(crossBase)) {
 		t.Fatalf("cross-build container does not use the qualified Go 1.27 base %q", crossBase)
 	}

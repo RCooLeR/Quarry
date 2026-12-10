@@ -48,7 +48,7 @@ Built with **Go + [Wails v3](https://v3.wails.io/) + React + TypeScript +
 
 ## Quick start
 
-Canonical prerequisites: [Go](https://go.dev/) 1.27.4, Node.js 24.22.3 with npm
+Canonical prerequisites: [Go](https://go.dev/) 1.27.5, Node.js 24.22.3 with npm
 12.2.3, Wails CLI `v3.1.0`, and [Task](https://taskfile.dev/)
 (optional but convenient). Compatible developer Node ranges and exact install
 commands are listed in [Getting started](docs/getting-started.md).

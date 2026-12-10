@@ -109,7 +109,7 @@ jobs:
       - name: Verify pinned toolchain
         shell: bash
         run: |
-          test "$(go env GOVERSION)" = "go1.27.4"
+          test "$(go env GOVERSION)" = "go1.27.5"
           test "$(node --version)" = "v24.22.3"
           test "$(npm --version)" = "12.2.3"
 
